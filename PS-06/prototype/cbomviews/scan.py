@@ -1,0 +1,247 @@
+"""Read the estate file, run every step, and return one plain dictionary."""
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import clients as recorded
+from .certs import read_certificate
+from .config_nginx import scan_config
+from .contradictions import dormant, on_route
+from .endpoint_tls import NotInLab, check_lab_address, probe
+from .link import Service, link
+from .model import Finding
+from .rank import CRITICALITY, EXPOSURE, WEIGHTS, Facts, Plan, confidence, rank
+from .source import scan_tree
+from .steps import migration_steps
+
+
+class EstateError(Exception):
+    """A mistake in estate.toml, explained for the person who wrote it."""
+
+
+PLAN_FIELDS = ("quantum_early", "quantum_late", "critical_infrastructure")
+
+
+def _number(value):
+    return type(value) in (int, float) and value >= 0
+
+
+def load_estate(path):
+    path = Path(path)
+    try:
+        estate = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise EstateError(f"cannot read {path}: {error.strerror}") from None
+    except tomllib.TOMLDecodeError as error:
+        raise EstateError(f"{path} is not valid TOML: {error}") from None
+    for s in estate.get("services", []):
+        if "name" not in s:
+            raise EstateError("every [[services]] entry needs a name")
+        if "source" in s and not (path.parent / s["source"]).is_dir():
+            raise EstateError(f"service {s['name']}: source folder {s['source']} does not exist")
+        for field, allowed in (("criticality", CRITICALITY), ("exposure", EXPOSURE)):
+            if s.get(field) is not None and s[field] not in allowed:
+                raise EstateError(f"service {s['name']}: {field} must be one of {', '.join(allowed)}")
+        for field in ("shelf_life_years", "trust_years"):
+            if field in s and not _number(s[field]):
+                raise EstateError(f"service {s['name']}: {field} must be a number of years, 0 or more")
+    for c in estate.get("clients", []):
+        if not (path.parent / c).is_file():
+            raise EstateError(f"recorded client {c} does not exist")
+        try:
+            recorded.load(path.parent / c)
+        except ValueError as error:
+            raise EstateError(str(error)) from None
+    known = {Path(c).stem for c in estate.get("clients", [])}
+    for s in estate.get("services", []):
+        if set(s.get("clients", [])) - known:
+            raise EstateError(f"service {s['name']}: {', '.join(sorted(set(s['clients']) - known))} is not among the recorded clients")
+    for c in estate.get("configs", []):
+        if not (path.parent / c).is_file():
+            raise EstateError(f"configuration file {c} does not exist")
+    for e in estate.get("endpoints", []):
+        host, _, port = e.rpartition(":")
+        if not port.isdigit():
+            raise EstateError(f"endpoint {e}: write it as address:port")
+        try:
+            check_lab_address(host, estate.get("lab", {}).get("allow", []))
+        except ValueError as error:
+            raise EstateError(f"endpoint {error}") from None
+    unknown = set(estate.get("weights", {})) - set(WEIGHTS)
+    if unknown:
+        raise EstateError(f"unknown weight: {', '.join(sorted(unknown))}")
+    for name, weight in estate.get("weights", {}).items():
+        if not _number(weight):
+            raise EstateError(f"[weights] {name} must be a number that is 0 or more")
+    plan = estate.get("plan", {})
+    for name, value in plan.items():
+        if name not in PLAN_FIELDS:
+            raise EstateError(f"[plan] {name} is not known; use {', '.join(PLAN_FIELDS)}")
+        if name.startswith("quantum") and not _number(value):
+            raise EstateError(f"[plan] {name} must be a year such as 2035")
+    if plan.get("quantum_early", Plan.quantum_early) > plan.get("quantum_late", Plan.quantum_late):
+        raise EstateError("[plan] quantum_early must not be after quantum_late")
+    for where, table in [("[plan]", plan)] + [(f"service {s['name']}:", s) for s in estate.get("services", [])]:
+        if type(table.get("critical_infrastructure", False)) is not bool:
+            raise EstateError(f"{where} critical_infrastructure must be true or false")
+    return estate
+
+
+def run_scan(path):
+    estate, root = load_estate(path), Path(path).parent
+    gaps, code, services, facts, info = [], {}, [], {}, {}
+    for s in estate.get("services", []):
+        name, listens = s["name"], []
+        if "source" in s:
+            source = scan_tree(root / s["source"], root)
+            code[name], listens = source.findings, [(p, f"port in {s['source']}, line {n}") for p, n in source.listens]
+            gaps += source.gaps
+        if "port" in s:
+            listens = [(s["port"], "the owner's entry in estate.toml")]
+        services.append(Service(name, listens, s.get("host")))
+        facts[name] = Facts(s.get("shelf_life_years"), s.get("trust_years"), s.get("criticality"), s.get("exposure"))
+        info[name] = s
+
+    servers = []
+    for c in estate.get("configs", []):
+        file = root / c
+        config = scan_config(file.read_text(encoding="utf-8", errors="replace"), c, file.parent)
+        for block in config.servers:
+            block.folder = file.parent
+        servers += config.servers
+        gaps += config.gaps
+
+    links = link(services, servers, estate.get("endpoints", []))
+    gaps += links.gaps
+    evidence, contradictions, certificates, cert_days, answers = dict(code), [], {}, {}, {}
+    served, seen = [], []                           # per route: certificate fingerprints; the route and its answer
+    clients, allow = [recorded.load(root / c) for c in estate.get("clients", [])], estate.get("lab", {}).get("allow", [])
+    now = datetime.now(timezone.utc)
+    probed = {}
+    for route in links.routes:
+        if (route.endpoint, route.sni) not in probed:
+            host, _, port = route.endpoint.rpartition(":")
+            result = probe(host, int(port), route.sni, allow)
+            probed[route.endpoint, route.sni] = result
+            gaps += result.inconclusive
+        result = _with_clients(probed[route.endpoint, route.sni], route, clients, info.get(route.service, {}).get("clients"), allow, gaps)
+        seen.append((route, result))
+        if answers.get(route.endpoint, "answered") == "answered":       # one weak answer spoils the endpoint
+            answers[route.endpoint] = status(result)
+        owner = route.service or f"(unmatched) {route.endpoint}"
+        facts.setdefault(owner, Facts())
+        found = list(_in_effect(route) or [])
+        found += result.accepted
+        served.append([])
+        for shown in route.server.certificates if route.server else []:
+            cert = read_certificate(route.server.folder / shown, shown)
+            if cert is None:
+                gaps.append(f"{route.server.where}: certificate {shown} could not be read")
+                continue
+            certificates[cert.fingerprint] = cert
+            served[-1].append(cert.fingerprint)
+            if cert.holds_private_key:
+                note = f"{shown}: a private key is stored in the same file (not read)"
+                gaps += [note] if note not in gaps else []
+            found.append(Finding("certificate", "present", cert.key_identity, shown))
+            cert_days.setdefault(owner, {}).setdefault(cert.key_identity, []).append((cert.not_after - now).days)
+        evidence[owner] = evidence.get(owner, []) + [f for f in found if f not in evidence.get(owner, [])]
+        for c in on_route(route, code.get(route.service, []), result):
+            if c.key not in {x.key for x in contradictions}:
+                contradictions.append(c)
+    for name, found in code.items():
+        contradictions += dormant(name, found)
+
+    weights = {**WEIGHTS, **estate.get("weights", {})}
+    plan = Plan(now.year + (now.timetuple().tm_yday - 1) / 365, **estate.get("plan", {}))
+    plans = {n: replace(plan, critical_infrastructure=s.get("critical_infrastructure", plan.critical_infrastructure))
+             for n, s in info.items()}
+    items = [i for name, found in evidence.items()
+             for i in rank(name, facts[name], found, weights, cert_days.get(name), plans.get(name, plan))]
+    steps = migration_steps([(r, x, [certificates[f] for f in c]) for (r, x), c in zip(seen, served)], items, contradictions)
+    order = {"fix-now": 0, "key-exchange": 1, "signature": 2}
+    items.sort(key=lambda i: (order[i.queue], i.tier, -i.score, i.key))
+    return {
+        "format": 1, "scanned_at": now.isoformat(timespec="seconds"), "weights": weights,
+        "plan": {name: getattr(plan, name) for name in PLAN_FIELDS},
+        "services": [{"name": n, "data_class": info.get(n, {}).get("data_class"),
+                      "critical_infrastructure": plans.get(n, plan).critical_infrastructure,
+                      "endpoints": sorted({r.endpoint for r in links.routes if r.service == n}),
+                      "assets": sorted({f.identity.name for f in evidence.get(n, [])})} for n in facts],
+        "routes": [{"endpoint": r.endpoint, "sni": r.sni, "service": r.service,
+                    "config": r.server.where if r.server else None, "basis": list(r.basis),
+                    "governed_by": r.governor.where if r.governor else None, "certificates": c,
+                    "code_asks": _names(f for f in code.get(r.service, []) if f.role == "server"),
+                    "config_allows": _names(_in_effect(r)) if _in_effect(r) is not None else None,
+                    "config_ignored": _names(_ignored(r)), "accepts": _names(x.accepted),
+                    "clients": [{"client": o.client.name, "result": o.result, "group": o.identity.name if o.identity else None,
+                                 "detail": o.detail} for o in x.clients]} for (r, x), c in zip(seen, served)],
+        "clients": [{"name": c.name, "offers": sorted(i.name for i in c.offers), "checks_ml_dsa": c.checks_ml_dsa,
+                     "post_quantum": any(i.post_quantum for i in c.offers)} for c in clients],
+        "endpoints": answers,
+        "items": [{"key": i.key, "service": i.service, "name": i.identity.name, "queue": i.queue, "tier": i.tier,
+                   "best_tier": i.best_tier, "missing": i.missing, "timing": i.timing, "finish_by": i.finish_by,
+                   "score": i.score, "confidence": i.confidence, "reasons": i.reasons, "factors": i.factors,
+                   "replacement": i.replacement, "views": i.views, "where": i.where} for i in items],
+        "contradictions": [{"key": c.key, "type": c.type, "service": c.service, "endpoint": c.endpoint,
+                            "summary": c.summary, "declared": c.declared, "evidence": c.evidence, "fix": c.fix}
+                           for c in contradictions],
+        "steps": [vars(s) for s in steps],
+        "assets": _assets(evidence),
+        "certificates": [{"file": c.file, "subject": c.subject, "issuer": c.issuer, "serial": c.serial,
+                          "not_before": c.not_before.isoformat(), "not_after": c.not_after.isoformat(),
+                          "key": c.key_identity.name, "signature": c.signature_identity.name,
+                          "signature_hash": c.signature_hash, "fingerprint": c.fingerprint} for c in certificates.values()],
+        "gaps": list(dict.fromkeys(gaps)),
+    }
+
+
+def _names(findings):
+    return sorted({f.identity.name for f in findings})
+
+
+def _in_effect(route):
+    """The group list that decides, or None if the configuration does not set one."""
+    return (route.governor or route.server).groups if route.server else None
+
+
+def _ignored(route):
+    """Groups this site's own block names in a place where they do nothing."""
+    if route.server is None:
+        return []
+    active = {f.identity for f in _in_effect(route) or []}
+    return [f for f in route.server.misplaced + ((route.server.groups or []) if route.governor else []) if f.identity not in active]
+
+
+def _with_clients(result, route, clients, used, allow, gaps):
+    """Add what each recorded client gets. `used` limits it to the clients this service really has."""
+    asked = [c for c in clients if used is None or c.name in used] if result.accepted else []
+    host, _, port = route.endpoint.rpartition(":")
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda c: recorded.replay(c, host, int(port), route.sni, allow), asked))
+    unclear = [f"{route.endpoint}: cannot tell what {o.client.name} gets ({o.detail})" for o in got if o.result == "unclear"]
+    gaps += unclear
+    return replace(result, clients=got, inconclusive=result.inconclusive + unclear)
+
+
+def status(result):
+    """Only a full answer can later prove that a contradiction is gone."""
+    if not (result.accepted or result.refused):
+        return "no answer"
+    return "partly answered" if result.inconclusive else "answered"
+
+
+def _assets(evidence):
+    """One entry per algorithm identity, with every place it was seen."""
+    merged = {}
+    for service, found in evidence.items():
+        for f in found:
+            merged.setdefault(f.identity, []).append((service, f))
+    return [{"name": i.name, "family": i.family, "params": i.params, "scheme": i.scheme, "function": i.function,
+             "resolved": i.resolved, "quantum_vulnerable": i.quantum_vulnerable, "post_quantum": i.post_quantum,
+             "confidence": confidence([f for _, f in seen]),
+             "occurrences": [{"service": s, "view": f.view, "evidence": f.evidence, "file": f.file, "line": f.line,
+                              "symbol": f.symbol} for s, f in seen]}
+            for i, seen in sorted(merged.items(), key=lambda x: x[0].name)]

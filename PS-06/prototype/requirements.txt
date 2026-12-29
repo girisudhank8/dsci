@@ -1,0 +1,8 @@
+# needed to run
+cryptography>=42
+tree-sitter>=0.25          # MIT licence, reads Java source
+tree-sitter-java>=0.23     # MIT licence
+
+# needed for the tests only
+pytest
+cyclonedx-python-lib[json-validation]>=11

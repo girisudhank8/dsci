@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>CSIC problem comparison</title>
+<meta name="claude:search" content="A comparison of ten cyber security hackathon problem statements. Each has three possible solutions with what they lack, a two-pass score on seven judging parameters, and a ranking that re-sorts under different weightings. Newspaper-style page with a dot chart, a shaded score matrix and tables.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef3f5);--soft:light-dark(#4b5559,#a9b7be);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d3);--panel:light-dark(#e3ecf0,#1a272e);--rule:light-dark(#c5d2d8,#33454e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.band>*{max-width:1180px;margin-inline:auto}
+.panel{background:var(--panel)}
+header{border-top:6px solid var(--red)}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;margin:0 0 12px;text-wrap:balance}
+h1{font-size:clamp(32px,4.6vw,50px)}h2{font-size:clamp(26px,3vw,34px)}h3{font-size:23px}
+p{margin:0 0 12px;max-width:70ch}a{color:var(--slate)}.soft{color:var(--soft);font-size:14px}
+nav{position:static;display:flex;gap:22px;overflow-x:auto;padding:12px max(5vw,16px);border-block:1px solid var(--rule);background:var(--bg);font-size:15px;font-weight:500}
+nav a{flex:none;color:var(--ink);text-decoration:none}nav a:hover{color:var(--red)}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:3}}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,4vw,56px);align-items:start}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+.top ul{padding-left:18px;margin:0 0 14px}.top li{margin-bottom:8px}
+.row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 34px;gap:12px;align-items:center;min-height:36px;border-top:1px solid var(--rule);font-size:15px}
+.row b{font-weight:600}.track{position:relative;height:36px}
+.track i{position:absolute;top:50%;border-radius:50%;translate:-50% -50%}
+.track .bar{height:3px;border-radius:2px;translate:0 -50%;background:var(--rule)}
+.a{width:12px;height:12px;border:2px solid var(--soft);background:var(--panel)}
+.b{width:15px;height:15px;background:var(--slate)}.pick .b{background:var(--red)}
+.row output{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.key i{display:inline-block;border-radius:50%;margin-right:6px;vertical-align:-1px}
+@media(max-width:480px){.row{grid-template-columns:minmax(0,128px) minmax(0,1fr) 28px;font-size:14px}}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 18px}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--slate);background:none;color:var(--ink);border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;font-size:14px;vertical-align:bottom;padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+#mx{min-width:820px}#mx td{vertical-align:middle}#mx th:not(.name),#mx td:not(.name){text-align:center;font-variant-numeric:tabular-nums}
+#mx td.c{border:2px solid var(--bg);background:color-mix(in srgb,var(--slate) var(--k),var(--bg))}
+#mx small{font-size:13px;margin-left:4px;opacity:.85}
+.name{background:var(--bg)}#mx td:nth-child(2){font-weight:600;font-size:17px}
+article{padding-block:30px;border-top:2px solid var(--ink)}
+article header{border:0;display:flex;justify-content:space-between;gap:16px;align-items:baseline}
+article header span{flex:none;font-weight:600;color:var(--soft)}article.pick header span{color:var(--red)}
+.sol td:first-child{width:25%;font-weight:600}.sol td:nth-child(2){width:33%}
+.best td{background:var(--panel)}.best td:first-child::after{content:"Strongest option";display:block;font-weight:500;font-size:13px;color:var(--red)}
+.notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 40px;margin-top:16px}.notes p{margin:0}
+.notes b{display:block;font-size:14px}
+@media(max-width:700px){.notes{grid-template-columns:minmax(0,1fr)}}
+.src{columns:2 300px;font-size:14px;padding-left:18px}.src li{margin-bottom:6px;break-inside:avoid}
+@media(max-width:600px){table{font-size:14px}.scroll .name{position:sticky;inset-inline-start:0;width:36vw}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td,.sol td:first-child,.sol td:nth-child(2){display:flow-root;width:auto;border:0;padding:4px 8px;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-6.8em;font-weight:500;color:var(--soft)}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<header class="band panel"><div class="top">
+<div>
+<h1>Cryptography inventory and attack reconstruction are the two best bets</h1>
+<p>I scored all ten CSIC 2.0 problem statements twice: first from the PDFs alone, then after checking the existing tools, datasets and hardware. Nine of the ten totals fell. PS-06 and PS-08 stayed on top.</p>
+<ul>
+<li><b>Lead with PS-06.</b> The parts you must write yourselves are the parts its official baseline doesn't document.</li>
+<li><b>Submit PS-08 as well.</b> It can share much of the same engine: parsers, one schema, a graph, graded evidence.</li>
+<li><b>Take PS-04 only if you already work with FPGAs.</b> It has the highest ceiling and the worst odds of finishing.</li>
+</ul>
+<p><b>Registration closes 15 January 2027</b>, according to the portal. I couldn't find the Stage 1 submission date without logging in.</p>
+</div>
+<div>
+<div class="key soft"><span><i class="a"></i>First pass, PDFs only</span><span><i class="b"></i>Second pass, after checking</span><span>Points out of 35</span></div>
+<div id="dots"></div>
+<p class="soft" style="margin-top:10px">Chart runs from 18 to 32. Scores are my judgement, not the jury's.</p>
+</div></div></header>
+
+<nav aria-label="Sections"><a href="#scores">Scores</a><a href="#problems">Each problem</a><a href="#choose">Choosing</a><a href="#rules">Rule conflicts</a><a href="#sources">Sources</a></nav>
+
+<section class="band" id="scores">
+<h2>The top two hold whichever way you weight it, unless novelty is everything</h2>
+<p>The columns are the seven parameters in rule 12.1. The rule book gives no weights, so try a few. Each cell is the second-pass score out of 5, with the change from the first pass beside it.</p>
+<div class="btns" id="w" role="group" aria-label="Weighting"></div>
+<div class="scroll"><table id="mx"><thead></thead><tbody></tbody></table></div>
+<p style="margin-top:18px">I also ran 20,000 random weightings. PS-06 finished in the top three 98% of the time, PS-08 80% and PS-04 54%. No other problem passed 22%. When I instead shifted every score randomly by up to one point, PS-06 made the top three 89% of the time and PS-08 80%.</p>
+</section>
+
+<section class="band" id="problems" style="padding-top:0">
+<h2>What you could build for each, and what it would lack</h2>
+<p>Listed by second-pass rank. Each has three realistic routes, and the last row is the strongest.</p>
+<div id="ps"></div>
+</section>
+
+<section class="band panel" id="choose">
+<h2>Your skills should break the tie</h2>
+<table class="stack"><thead><tr><th>If your team has</th><th>Look at</th><th>Because</th></tr></thead><tbody id="ch"></tbody></table>
+<p style="margin-top:18px">You can submit several ideas at Stage 1, but only one problem is finalised after Stage 2 (rules 6.2 and 6.3). Two ideas gives you a backup. More than two means building too many MVPs with three people.</p>
+<p><b>Rule 17 applies to this page.</b> The idea, design and core work must be your own, you must be able to explain every part, and you must disclose the AI tools you used. Treat the directions here as starting points to challenge and rewrite.</p>
+</section>
+
+<section class="band" id="rules">
+<h2>The official documents disagree with each other</h2>
+<p>Email csic@dsci.in about any of these that affects your plan.</p>
+<table class="stack"><thead><tr><th>Topic</th><th>Rule book</th><th>Brochure, website or PS</th></tr></thead><tbody id="ru"></tbody></table>
+</section>
+
+<section class="band panel" id="sources">
+<h2>How far to trust this</h2>
+<p>I read the ten PDFs, the rule book and the brochure in full. The three PQCA tool pages and most of the FBSDetector and Deepfake-Eval-2024 papers were opened directly. Everything else came from search summaries or general knowledge, so open the source before you cite it in a submission. "I found none" means my searches found none.</p>
+<ul class="src" id="sr"></ul>
+</section>
+
+<script>{
+const K=['Technical approach','Feasibility','Innovation','Own work','Patentability','Product readiness','Security'];
+const P=[
+{n:'06',t:'Cryptography inventory',a:'5544354',b:'5445354',ask:'Find every use of cryptography across code, binaries, containers, configuration and live lab endpoints, then rank what to migrate first.',
+s:[['Dashboard over the PQCA tools','Valid CycloneDX 1.7 output quickly. Java, Python and C# work by default, and certificates and keys are found in container images.','Almost nothing of your own, and no measurable gain over the baseline you have to beat.'],
+['Pattern scanner with YARA and Semgrep','Wide reach, including binaries and firmware.','False positives: a constant in a binary does not prove the algorithm is used. One algorithm shows up under many names.'],
+['Evidence graph across all sources','One identity per algorithm, links from key to certificate to endpoint to service, a reason for every rank and a diff in CI.','Cannot know business importance or data shelf-life without asking the owner. Weak on stripped binaries and on ciphers chosen at run time.']],
+g:'Comparing what the code declares, what the configuration allows and what the endpoint actually negotiates. A mismatch between the three is a finding in itself, and the baseline docs do not describe it.',
+c:'Own work rose: the baseline docs show no live endpoint scan, change tracking, risk ranking or service links. Feasibility fell: the baseline already covers Java, Python and C# by default, so beating it is harder than it sounds. On demand, an RBI panel report from December 2026 asks for vendor CBOMs from FY28, though it is not binding yet.'},
+{n:'08',t:'Attack reconstruction',a:'5445444',b:'5445344',ask:'Turn mixed logs into one corrected timeline and a causal attack graph, mark tampering, and grade every step by strength of evidence.',
+s:[['Plaso and Timesketch plus an AI summary','A searchable merged timeline and a readable story within days.','Leaves clock errors and contradictions to the analyst. An AI-written story is hard to defend in court.'],
+['Learned detection on audit graphs, as in OCR-APT','Strong published results on DARPA data, with written attack stories.','Built around host audit graphs, not mixed sources. A model score is not evidence.'],
+['Rule-based causal graph with graded evidence','Every link cites hashed original records, and impossible time orders become tamper flags.','Tampering that leaves no contradiction stays invisible. Large datasets are slow. One staged attack that spans host, cloud and identity logs is hard to find.']],
+g:'Judging whether sources are truly independent. Two logs from the same compromised machine should not count as corroboration, yet a simple count would say they do.',
+c:'Patentability fell: rules and graphs in pure software run into Section 3(k) of the Patents Act. The rest held, because you can build tampered test sets from public data. The Section 63 certificate still needs an expert to sign Part B, so the tool can only prepare it.'},
+{n:'04',t:'FN-DSA on FPGA',a:'4255535',b:'4155525',ask:'Build a hardware signer for FN-DSA-512 and a secure-boot verifier, then prove they resist side-channel and fault attacks.',
+s:[['High-level synthesis port of the reference code','The fastest way to get something onto a board.','Size and leakage. One published HLS key-generation core used 100,649 LUTs and 1,215 DSPs. A PYNQ-Z2 has 53,200 and 220.'],
+['Secure boot with verification only','A convincing demo of accept, reject, rollback and recovery.','Skips the signing accelerator, key protection and leakage tests, which are the heart of the problem.'],
+['Split design: NTT, FFT and sampler in logic, the rest on RISC-V','Matches what the PS asks for and is more likely to fit an affordable board.','Masking the Gaussian sampler is still open research. Trace-capture equipment is at your cost. FIPS 206 is not final.']],
+g:'A protected sampler small enough for a low-cost board. It is the most original work in the whole set, and the most likely to be unfinished by the finale.',
+c:'Feasibility and readiness fell after comparing published core sizes with the suggested boards. You must declare your board at idea submission, and seed money arrives only at Stage 3.'},
+{n:'01',t:'Edge device zero-days',a:'4444344',b:'4344344',ask:'Learn how routers, firewalls and VPN gateways normally behave, and catch attack sequences never seen in training.',
+s:[['Anomaly model on public flow datasets','Easy to train, with familiar benchmark numbers.','The suggested datasets are mainly traffic, host logins and routing. They lack edge admin sessions, configuration changes and tickets, which is most of the problem.'],
+['Zeek, Suricata and Wazuh rules','Running live within days.','Cannot catch what nobody wrote a rule for. The PS allows Suricata only as a baseline.'],
+['Incident chains: login, configuration change, new traffic','Scores the whole sequence, respects change tickets and suggests an action that can be undone.','You generate your own training data, so results can flatter you. A compromised device can lie in its own logs. New devices have no baseline.']],
+g:'Checking a device\'s story against its neighbours. If they see a tunnel the device never logged, that is the alert. Tickets should also match what changed, not only when.',
+c:'Feasibility fell: the lab, the attacks and the labels are all yours to build, and final scoring uses captures you have not seen.'},
+{n:'03',t:'API abuse defence',a:'4434354',b:'4334354',ask:'Find every API, including forgotten ones, then detect and block abuse made of valid-looking requests.',
+s:[['Inventory from traffic plus rate limits','Quick to deploy and easy to show.','Forgotten APIs with no traffic never appear. Slow ID-walking stays under any limit.'],
+['Scan of code, specs and Android apps','Finds routes nobody documented.','Shows what could exist, not what is live. Detects no abuse.'],
+['Merged inventory, learned ownership and staged blocking','Catches a user reading other people\'s records, and tightens control step by step.','Shared accounts, support staff and delegated access look like abuse. New endpoints have no history. The gateway adds latency.']],
+g:'Working out who owns an object from traffic alone, and proving a block is safe before it is enforced. Cloudflare sells this kind of detection to enterprise customers. I found no open-source tool that does it on live traffic.',
+c:'Feasibility fell: six discovery sources, six abuse types and an inline gateway is a lot for three people. In its favour, the test apps run on one laptop.'},
+{n:'07',t:'Rogue 5G base stations',a:'4355434',b:'4255424',ask:'Combine reports from many sensors to judge each cell, locate fakes and explain the verdict, without slowing the network.',
+s:[['Classifier trained on FBSAD and MSAD','A published reference point: FBSDetector reports 96% accuracy with 2.96% false positives.','That work is scoped to 4G, runs on one phone, needs root on most models and does not locate the cell.'],
+['Network-side rules, as in 5G-Spector','Real-time detection of seven attack types on an O-RAN design.','Sees only what the legitimate network sees. The released artifact simulates an LTE network.'],
+['Multi-sensor trust engine','Limits any one sensor\'s influence, abstains on thin evidence and estimates position.','Virtual radio has no real signal propagation, so location accuracy is simulated. Ordinary Android apps cannot read layer-3 messages.']],
+g:'Staying correct when some sensors lie. My searches found nothing that combines poisoned reports with locating a rogue cell, so this is real open ground.',
+c:'Feasibility and readiness fell: the public attack data is 4G, and you may not transmit over the air on licensed spectrum.'},
+{n:'09',t:'Regulatory assurance',a:'4534253',b:'4534143',ask:'Turn Indian cyber and privacy rules into testable obligations, check them against live evidence and convert failures into money at risk.',
+s:[['Open GRC tool plus Indian frameworks','Registers and audit views from day one. CISO Assistant lets you add your own frameworks.','The Indian rules, applicability logic and live tests would still be yours to write.'],
+['AI assistant over the regulations','Impressive in a demo.','Can invent or misread clauses. The PS wants every obligation checked by a person, and scores accuracy.'],
+['Rules as code, 40 live checks and simulated losses','A traceable chain from clause to control to evidence to rupees.','Loss figures rest on assumptions, with little Indian data behind them. Five sources must be read and checked by hand.']],
+g:'Overlapping clocks. For one incident, which deadline comes first, who must be told and what proof is needed, plus a diff of what changes when a rule changes.',
+c:'Patentability fell: business methods are excluded under Section 3(k). Readiness fell because the risk numbers cannot be validated. It is still the most buildable of the ten.'},
+{n:'10',t:'Video KYC deepfakes',a:'4343454',b:'3233454',ask:'Sit beside a video KYC call and return allow, reject or escalate before the officer approves.',
+s:[['Fine-tuned deepfake classifier','A quick and visual demo.','Open models lose about half their AUC on real-world fakes: 50% for video and 48% for audio in Deepfake-Eval-2024.'],
+['Virtual-camera and emulator checks','Catches basic injection tools such as OBS.','A browser only sees the camera name it is given. A capture card or a rooted phone can get past.'],
+['Random challenge, capture checks and a fused score','Works without spotting every fake, and sends doubtful cases to the officer.','Good real-time swaps survive simple head turns. Fairness cannot be shown without labelled Indian faces and voices.']],
+g:'Error rates by skin tone, age and language on cheap phones with poor bandwidth. The data to measure that is what is missing.',
+c:'Technical approach, feasibility and innovation all fell. Screen-light challenges are already published, and at least one Indian vendor claims lab-tested injection detection.'},
+{n:'02',t:'Android exploitation',a:'3344434',b:'2244424',ask:'Spot exploit chains on Android from behaviour before they do damage, then contain them reversibly.',
+s:[['Malware classifier on AndroZoo or CICMalDroid','Plenty of data and quick results.','Spots bad apps. This problem is about good apps being exploited.'],
+['Deep tracing on emulators','The best view of Binder and SELinux activity.','Does not run on ordinary phones, and the PS wants those results reported separately.'],
+['Managed-device agent with timed containment','Real response actions through Android Management, and an honest matrix of what each access level can see.','An ordinary app cannot read other apps\' crash records or Binder traffic, so most chains stay hidden until after impact.']],
+g:'Early warning on an unrooted phone. Android\'s own Intrusion Logging is reported to be an after-the-fact tool, which shows how hard this is.',
+c:'Technical approach, feasibility and readiness all fell once I checked what an ordinary app may see. Reproducing old exploits on old images is also slow work.'},
+{n:'05',t:'Vulnerability agents',a:'4343343',b:'4323242',ask:'Have several agents scan a whole organisation, rank what matters, write the fix and confirm that it worked.',
+s:[['Wrapper on an open-source agent such as Strix or PentAGI','Working scans almost immediately.','Many teams can do the same. These tools focus on finding, and the PS bans sending scan data to outside AI services.'],
+['Scanner results in a CVSS, KEV and EPSS dashboard','Reliable and simple.','No reachability, no attack paths and no tested fixes.'],
+['Local model plans, fixed code decides and verifies','Attack paths from a graph, fixes tried on a copy first, a rescan as proof and a person approving.','Five layers is too wide for three people. Small local models write wrong commands. LocalStack now needs an account token.']],
+g:'Proof that a fix works and breaks nothing before it touches the real system. I found no open-source agent that retests after the fix.',
+c:'Innovation took the biggest drop of any score, from 4 to 2, because several open-source agents already exist. Patentability and security fell too.'}];
+const sum=s=>[...s].reduce((x,y)=>x+ +y,0),el=i=>document.getElementById(i);
+const pos=v=>(v-18)/14*100;
+el('dots').innerHTML=P.map((p,i)=>{const a=sum(p.a),b=sum(p.b);return `<div class="row ${i<2?'pick':''}" title="PS-${p.n}: ${a} then ${b}"><span><b>PS-${p.n}</b> ${p.t}</span><div class="track"><i class="bar" style="left:${pos(Math.min(a,b))}%;width:${Math.abs(pos(a)-pos(b))}%"></i><i class="a" style="left:${pos(a)}%"></i><i class="b" style="left:${pos(b)}%"></i></div><output>${b}</output></div>`}).join('');
+const W=[['Equal weights',[1,1,1,1,1,1,1]],['Feasibility counts triple',[1,3,1,1,1,1,1]],['Feasibility and readiness double',[1,2,1,1,1,2,1]],['Innovation and patents triple',[1,1,3,1,3,1,1]]];
+el('w').innerHTML=W.map((w,i)=>`<button id="w${i}" type="button" aria-pressed="${!i}">${w[0]}</button>`).join('');
+document.querySelector('#mx thead').innerHTML=`<tr><th class="name">Problem</th><th>Out of 100</th>${K.map(k=>`<th>${k}</th>`).join('')}</tr>`;
+const draw=i=>{const w=W[i][1],t=w.reduce((x,y)=>x+y),r=P.map(p=>({p,v:[...p.b].reduce((x,y,j)=>x+y*w[j],0)/t*20})).sort((x,y)=>y.v-x.v);
+document.querySelector('#mx tbody').innerHTML=r.map(({p,v})=>`<tr><td class="name"><b>PS-${p.n}</b> ${p.t}</td><td>${Math.round(v)}</td>${[...p.b].map((x,j)=>{const d=x-p.a[j];return `<td class="c" style="--k:${(x-1)*11+3}%">${x}${d?`<small>(${d>0?'+':'−'}${Math.abs(d)})</small>`:''}</td>`}).join('')}</tr>`).join('');
+W.forEach((_,j)=>el('w'+j).setAttribute('aria-pressed',i==j))};
+W.forEach((_,i)=>el('w'+i).addEventListener('click',()=>draw(i)));draw(0);
+el('ps').innerHTML=P.map((p,i)=>`<article id="ps-${p.n}" class="${i<2?'pick':''}"><header><h3>PS-${p.n}: ${p.t}</h3><span>${sum(p.b)} of 35</span></header><p>${p.ask}</p><table class="stack sol"><thead><tr><th>Solution</th><th>Gives you</th><th>Lacks</th></tr></thead><tbody>${p.s.map((s,j)=>`<tr class="${j==2?'best':''}">${s.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="notes"><p><b>The gap worth filling</b>${p.g}</p><p><b>What the second look changed</b>${p.c}</p></div></article>`).join('');
+const rows=(id,a)=>el(id).innerHTML=a.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+rows('ch',[['Python, parsing or static analysis','PS-06, then PS-08','Software only, and you can plant the test cases and measure recall yourselves.'],
+['Incident response or log analysis','PS-08','Public datasets exist, and the Indian evidence law angle is specific.'],
+['An FPGA board and HDL experience','PS-04','Top marks for innovation, own work and patentability.'],
+['Radio or telecom experience','PS-07','The most original problem you can do without special hardware.'],
+['Backend and gateway experience','PS-03','Clear demo, runnable test apps and a named baseline.'],
+['A network lab habit (VyOS, FRRouting)','PS-01','Everything can be emulated, if you can build believable scenarios.'],
+['Patience for legal text','PS-09','Safest to finish. Hardest to make stand out.'],
+['Vision and speech models, plus a GPU','PS-10','Great demo, but strong commercial rivals and weak public models.']]);
+rows('ru',[['Teams in Stage 3','20 teams (rule 10.2)','50 teams (brochure and DSCI website)'],
+['₹30,000 support','Reimbursement of up to ₹30,000 for expenses','Seed money of ₹30,000'],
+['Who picks your final problem','The jury and organising committee (rule 6.4)','The one with your best Stage 2 score (brochure)'],
+['Third prize','Misprinted as "INR ,50,000"','₹2.5 lakh (brochure and DSCI website)'],
+['Data and resources','None will be provided (rule 14.1)','PS-01, PS-03, PS-04, PS-06 and PS-08 mention organiser captures, test estates, firmware or staged cases'],
+['Who can enter','Bachelor\'s or Master\'s students, and early-stage innovators','DSCI website lists B.Tech and M.Tech, and citizens of India']]);
+el('sr').innerHTML=[['DSCI challenge page','https://www.dsci.in/content/cyber-security-innovation-challenge-2.0'],['Challenge portal, registration dates','https://innovation.isea.app/'],['PQCA sonar-cryptography','https://github.com/cbomkit/sonar-cryptography'],['cbomkit-theia','https://github.com/cbomkit/cbomkit-theia'],['CBOMkit','https://github.com/cbomkit/cbomkit'],['RBI Q-SAFE report coverage','https://www.businessworld.in/article/rbi-maps-21-steps-to-quantum-safe-finance-by-2029-637455'],['OCR-APT paper','https://arxiv.org/html/2510.15188v1'],['Section 63 certificate, Parts A and B','https://www.taxmann.com/post/blog/section-63-bsa-certificate'],['HLS Falcon core sizes, ePrint 2023/1885','https://eprint.iacr.org/2023/1885.pdf'],['Masking the Falcon sampler, ePrint 2026/2170','https://eprint.iacr.org/2026/2170.pdf'],['FIPS 206 status','https://quantumsequrity.com/blog/fips-206-draft-deep-dive'],['Cloudflare BOLA detection','https://developers.cloudflare.com/api-shield/security/bola-vulnerability-detection'],['FBSDetector paper','https://arxiv.org/html/2401.04958v3'],['5G-Spector','https://github.com/5GSEC/5G-Spector'],['CISO Assistant','https://github.com/intuitem/ciso-assistant-community/blob/main/README.md'],['Deepfake-Eval-2024 paper','https://arxiv.org/html/2503.02857v4'],['Active illumination for live deepfakes, CVPR 2022','https://openaccess.thecvf.com/content/CVPR2022W/WMF/html/Gerstner_Detecting_Real-Time_Deep-Fake_Videos_Using_Active_Illumination_CVPRW_2022_paper.html'],['HyperVerge on injection detection','https://hyperverge.co/blog/injection-attack-detection/'],['Android Intrusion Logging','https://www.androidauthority.com/android-16-intrusion-logging-3556876'],['Android exit records and permissions','https://commonsware.com/R/pages/chap-dataaccess-002'],['Open-source AI pentest tools','https://aikido.dev/blog/top-open-source-ai-pentesting-tools'],['LocalStack licensing change','https://blog.localstack.cloud/the-road-ahead-for-localstack/'],['India\'s 2025 software patent guidelines','https://www.barandbench.com/view-point/revised-cri-guidelines-2025']].map(([t,u])=>`<li><a href="${u}">${t}</a></li>`).join('');
+}</script></body></html>

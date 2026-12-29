@@ -1,0 +1,213 @@
+{
+  "note": "Written before the first run. The same author wrote the rules, so this is a self-check and not an accuracy result.",
+  "live": {
+    "payments": {
+      "port": 18441,
+      "groups": "X25519:P-256",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "records": {
+      "port": 18442,
+      "groups": "X25519MLKEM768:X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "archive": {
+      "port": 18443,
+      "groups": "X25519MLKEM768",
+      "protocols": [
+        "TLSv1.2",
+        "TLSv1.3"
+      ]
+    },
+    "portal": {
+      "port": 18444,
+      "groups": "X25519MLKEM768",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "reports": {
+      "port": 18445,
+      "groups": "X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "gateway": {
+      "port": 18446,
+      "groups": "X25519MLKEM768:X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "billing": {
+      "port": 18447,
+      "groups": "X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "notifier": {
+      "port": 18448,
+      "groups": "X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "ledger": {
+      "port": 18449,
+      "groups": "X25519:P-256",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "claims": {
+      "port": 18451,
+      "groups": "X25519:P-256",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "notices": {
+      "port": 18452,
+      "groups": "X25519",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "grievance": {
+      "port": 18453,
+      "groups": "X25519:X25519MLKEM768",
+      "protocols": [
+        "TLSv1.3"
+      ],
+      "server_order_wins": true
+    }
+  },
+  "contradictions": [
+    [
+      "blocked-upgrade",
+      "payments",
+      "127.0.0.1:18441",
+      null
+    ],
+    [
+      "open-fallback",
+      "records",
+      "127.0.0.1:18442",
+      "yes"
+    ],
+    [
+      "open-fallback",
+      "archive",
+      "127.0.0.1:18443",
+      "yes"
+    ],
+    [
+      "dormant",
+      "portal",
+      null,
+      null
+    ],
+    [
+      "blocked-upgrade",
+      "reports",
+      "127.0.0.1:18445",
+      null
+    ],
+    [
+      "hidden-fallback",
+      "gateway",
+      "127.0.0.1:18446",
+      "no"
+    ],
+    [
+      "config-drift",
+      "ledger",
+      "127.0.0.1:18449",
+      null
+    ],
+    [
+      "blocked-upgrade",
+      "claims",
+      "127.0.0.1:18451",
+      null
+    ],
+    [
+      "blocked-upgrade",
+      "pension",
+      "127.0.0.1:18452",
+      null
+    ],
+    [
+      "open-fallback",
+      "grievance",
+      "127.0.0.1:18453",
+      "yes"
+    ],
+    [
+      "silent-downgrade",
+      "grievance",
+      "127.0.0.1:18453",
+      null
+    ]
+  ],
+  "traps": {
+    "portal": "broken algorithms only in comments and strings",
+    "billing": "port is decided at run time, so it must become a gap and not a guess",
+    "notifier": "the post-quantum setting is for outgoing calls",
+    "backup": "the endpoint is down, so nothing may be claimed about it",
+    "claims": "DES only in a comment and a string; the Java post-quantum setting is for outgoing calls",
+    "notices": "classical everywhere, so it needs migration but nothing disagrees",
+    "pension": "its own group list is correct but another site on the same port decides"
+  },
+  "must_be_gaps": [
+    "service billing",
+    "apps/billing/main.py",
+    "127.0.0.1:18450",
+    "ssl_ciphers lists X25519MLKEM768"
+  ],
+  "one_identity": {
+    "service": "payments",
+    "name": "RSA-2048 PKCS1v15 signature",
+    "code_lines": 5
+  },
+  "one_identity_across_languages": {
+    "name": "RSA-2048 PKCS1v15 signature",
+    "files": [
+      "apps/payments/main.py",
+      "apps/claims/src/Claims.java"
+    ]
+  },
+  "code_assets": {
+    "claims": [
+      "ECDH-X25519 key-exchange",
+      "MD5 hash",
+      "RSA-2048 PKCS1v15 signature",
+      "SHA-256 hash",
+      "X25519MLKEM768 key-exchange"
+    ]
+  },
+  "fix_must_name": {
+    "pension": "Change the default server",
+    "grievance": "List the post-quantum group first"
+  },
+  "client_gets": {
+    "records": {
+      "chrome-159": "post-quantum",
+      "java-26": "classical"
+    },
+    "portal": {
+      "chrome-159": "post-quantum",
+      "java-26": "refused"
+    },
+    "grievance": {
+      "chrome-159": "classical",
+      "java-26": "classical"
+    }
+  }
+}

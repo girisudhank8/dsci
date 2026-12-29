@@ -1,0 +1,89 @@
+"""Turn a scan into a CycloneDX 1.7 CBOM."""
+import re
+import uuid
+
+PRIMITIVE = {"signature": "signature", "encryption": "pke", "hash": "hash", "mac": "mac", "key": "unknown"}
+FUNCTIONS = {"signature": ["sign", "verify"], "encryption": ["encrypt", "decrypt"], "hash": ["digest"], "mac": ["tag"],
+             "cipher": ["encrypt", "decrypt"], "key-exchange": ["keyderive"], "key": ["unknown"]}
+TECHNIQUE = {"code": "source-code-analysis", "endpoint": "dynamic-analysis"}
+MODES = {"cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr"}
+PADDING = {"PKCS1v15": "pkcs1v15", "OAEP": "oaep"}
+OID = {"RSA-2048 key": "1.2.840.113549.1.1.1", "SHA-256 hash": "2.16.840.1.101.3.4.2.1", "MD5 hash": "1.2.840.113549.2.5",
+       "SHA-1 hash": "1.3.14.3.2.26"}
+
+
+def _ref(kind, name):
+    return f"{kind}:" + re.sub(r"[^a-z0-9.]+", "-", name.lower()).strip("-")
+
+
+def _algorithm(a):
+    function, family = a["function"], a["family"]
+    if function == "key-exchange":
+        primitive = "combiner" if "MLKEM" in family and not family.startswith("MLKEM") else "kem" if "MLKEM" in family else "key-agree"
+        primitive = "pke" if a["scheme"] == "key-transport" else primitive
+    elif function == "cipher":
+        primitive = "ae" if a["scheme"] == "GCM" or "Poly1305" in family else "stream-cipher" if family == "RC4" else "block-cipher"
+    else:
+        primitive = PRIMITIVE.get(function, "unknown")
+    out = {"primitive": primitive if a["resolved"] else "unknown", "cryptoFunctions": FUNCTIONS[function]}
+    if a["params"]:
+        out["parameterSetIdentifier"] = a["params"]
+    if (a["scheme"] or "").lower() in MODES:
+        out["mode"] = a["scheme"].lower()
+    if a["scheme"] in PADDING:
+        out["padding"] = PADDING[a["scheme"]]
+    if a["quantum_vulnerable"]:
+        out["nistQuantumSecurityLevel"] = 0
+    return {"assetType": "algorithm", "algorithmProperties": out, **({"oid": OID[a["name"]]} if a["name"] in OID else {})}
+
+
+def _evidence(name, confidence, occurrences):
+    views = list(dict.fromkeys(o["view"] for o in occurrences))
+    return {
+        "identity": [{"field": "name", "confidence": confidence, "concludedValue": name,
+                      "methods": [{"technique": TECHNIQUE.get(v, "other"), "confidence": .5, "value": v} for v in views]}],
+        "occurrences": [{"location": o["file"], **({"line": o["line"]} if o["line"] else {}),
+                         **({"symbol": o["symbol"]} if o["symbol"] else {}),
+                         "additionalContext": f"{o['evidence']}; service {o['service']}"} for o in occurrences]}
+
+
+def to_cyclonedx(scan):
+    components, dependencies = [], []
+    for a in scan["assets"]:
+        components.append({"type": "cryptographic-asset", "bom-ref": _ref("crypto", a["name"]), "name": a["name"],
+                           "cryptoProperties": _algorithm(a),
+                           "evidence": _evidence(a["name"], a["confidence"], a["occurrences"])})
+    known = {c["bom-ref"] for c in components}
+    for c in scan["certificates"]:
+        ref = f"cert:{c['fingerprint'][:16]}"
+        key = _ref("crypto", c["key"])
+        components.append({
+            "type": "cryptographic-asset", "bom-ref": ref, "name": c["subject"],
+            "hashes": [{"alg": "SHA-256", "content": c["fingerprint"]}],
+            "cryptoProperties": {"assetType": "certificate", "certificateProperties": {
+                "subjectName": c["subject"], "issuerName": c["issuer"], "notValidBefore": c["not_before"],
+                "notValidAfter": c["not_after"], "certificateFormat": "X.509"}},
+            "evidence": _evidence(c["subject"], .5, [{"view": "certificate", "evidence": "present", "file": c["file"],
+                                                      "line": None, "symbol": "", "service": "see dependencies"}]),
+            "properties": [{"name": "cbomviews:signature", "value": c["signature"]}]})
+        dependencies.append({"ref": ref, "dependsOn": [key] if key in known else []})
+    services = []
+    for s in scan["services"]:
+        ref = _ref("service", s["name"])
+        notes = [{"name": f"cbomviews:contradiction:{c['type']}", "value": f"{c['summary']} [{c['endpoint'] or 'code'}]"}
+                 for c in scan["contradictions"] if (c["service"] or f"(unmatched) {c['endpoint']}") == s["name"]]
+        notes += [{"name": f"cbomviews:backlog:tier-{i['tier']}", "value": f"{i['name']}: {'; '.join(i['reasons'])}"}
+                  for i in scan["items"] if i["service"] == s["name"]]
+        services.append({"bom-ref": ref, "name": s["name"],
+                         **({"endpoints": [f"https://{e}" for e in s["endpoints"]]} if s["endpoints"] else {}),
+                         **({"data": [{"flow": "unknown", "classification": s["data_class"]}]} if s["data_class"] else {}),
+                         **({"properties": notes} if notes else {})})
+        certs = {f"cert:{f[:16]}" for r in scan["routes"] if (r["service"] or f"(unmatched) {r['endpoint']}") == s["name"]
+                 for f in r["certificates"]}
+        dependencies.append({"ref": ref, "dependsOn": sorted({_ref("crypto", n) for n in s["assets"]} & known | certs)})
+    return {"$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json", "bomFormat": "CycloneDX", "specVersion": "1.7",
+            "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
+            "metadata": {"timestamp": scan["scanned_at"],
+                         "tools": {"components": [{"type": "application", "name": "cbomviews", "version": "0.1-prototype"}]},
+                         "properties": [{"name": "cbomviews:not-covered", "value": g} for g in scan["gaps"]]},
+            "components": components, "services": services, "dependencies": dependencies}

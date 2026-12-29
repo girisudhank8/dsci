@@ -1,0 +1,83 @@
+# PS-06 prototype
+
+Finds where source code, configuration and live endpoints **disagree** about cryptography, shows where post-quantum gets lost on the way to real clients, then ranks what to migrate and in which order. The reasoning is in [DESIGN.md](DESIGN.md).
+
+## Run it
+
+Needs Python 3.11 or later. The lab also needs OpenSSL 3.5 or later (Git for Windows includes it).
+
+```powershell
+pip install -r requirements.txt
+```
+
+```powershell
+python -m lab.run
+```
+
+This starts small TLS servers on your own machine, scans 14 planted services (13 in Python, one in Java) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. It takes about 30 seconds.
+
+To scan something else, write an `estate.toml` like [lab/estate.toml](lab/estate.toml):
+
+```powershell
+python -m cbomviews scan estate.toml --out results
+```
+
+```powershell
+python -m cbomviews diff old/scan.json new/scan.json --fail-on-new
+```
+
+To see what your real clients get, record each one once. The command waits on your own machine, you point the client at the address it prints, and the client reports an error, which is expected:
+
+```powershell
+python -m cbomviews record my-client --out clients
+```
+
+Then list the files in `estate.toml` as `clients = ["clients/my-client.hello"]`. A recording holds only the client's first message: public values, no keys, and not the site it asked for. A service can name the clients it really has with its own `clients = ["my-client"]`.
+
+Tiers depend on when quantum computers may arrive and on India's dates. You can change these in `estate.toml` (the values shown are the defaults). The rule and its evidence are in [../risk-model.md](../risk-model.md).
+
+```toml
+[plan]
+quantum_early = 2030
+quantum_late = 2035
+critical_infrastructure = false   # true uses India's earlier dates; one service can also set it for itself
+```
+
+The `diff` command is the CI step: it exits with 1 if a new contradiction appeared or a client was locked out. `results` holds `scan.json`, `cbom.json` (CycloneDX 1.7) and `dashboard.html`, which opens in any browser and needs no server.
+
+To run the tests:
+
+```powershell
+python -m pytest
+```
+
+## What each file does
+
+| File | Job | Must be the team's own work? |
+|---|---|---|
+| `identity.py` | Many names, one algorithm | **Yes** (normalisation) |
+| `link.py` | Joins service, configuration and endpoint by port | **Yes** (relationship linking) |
+| `contradictions.py` | The mismatch rules | **Yes** (the main idea) |
+| `clients.py` | Records real clients and shows what each one gets | **Yes** (part of the main idea) |
+| `steps.py` | The change order, and what has to wait for what | **Yes** (part of the main idea) |
+| `rank.py` | Queues, factors, tiers, reasons | **Yes** (risk model) |
+| `changes.py` | Compares two scans | **Yes** (change tracking) |
+| `source_python.py`, `source_java.py`, `source.py`, `config_nginx.py`, `endpoint_tls.py`, `certs.py` | Collect evidence | Existing tools could replace these |
+| `scan.py`, `export.py`, `dashboard.py`, `__main__.py` | Run it, write the CBOM and the page, command line | No |
+
+**This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the seven modules marked "Yes" yourselves before you submit.
+
+It reuses ideas from the team's earlier Qubit-Guard project: the list of post-quantum algorithms, one endpoint probe group, an nginx rule and the dashboard layout.
+
+## What it does not do yet
+
+- Reads only Python and Java source, nginx configuration, TLS endpoints and PEM certificates. The PS also asks for a third language, binaries, containers, SSH, infrastructure files and keystores.
+- Python: follows a key only inside one function or at file level. Algorithms passed between functions are listed as unresolved. The Java scanner does follow constants, wrapper methods and constructors across files.
+- Java: does not read BouncyCastle's own classes, SSLContext versions, or ports in Spring YAML files. It ignores the order of statements, so if a variable may hold two algorithms, both are listed.
+- The lab uses OpenSSL test servers in place of real nginx. That nginx takes the group list from the default server comes from a [published measurement](https://arxiv.org/abs/2609.07849), and we have not repeated it.
+- What clients get is known only for the clients that were recorded. The six in the lab come from one Windows computer.
+- The change order knows endpoints, clients, certificates and issuers. It does not know which application calls which other application.
+- The lab, the expected answers and the rules have the same author, so a perfect score shows consistency, not accuracy.
+- Has not been compared with CBOMkit.
+- One change can appear as several backlog items, such as X25519 and P-256 on the same nginx line. The change order lists it once.
+- The tier rule agrees with published guidance, but the time a change takes is a guess, and nobody has tried the rule in a real organisation.

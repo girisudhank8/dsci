@@ -1,0 +1,161 @@
+# The owner writes only what no scanner can find out.
+# Nothing here says which configuration or endpoint belongs to which service.
+configs = ["nginx.conf"]
+endpoints = [
+  "127.0.0.1:18441",
+  "127.0.0.1:18442",
+  "127.0.0.1:18443",
+  "127.0.0.1:18444",
+  "127.0.0.1:18445",
+  "127.0.0.1:18446",
+  "127.0.0.1:18447",
+  "127.0.0.1:18448",
+  "127.0.0.1:18449",
+  "127.0.0.1:18450",
+  "127.0.0.1:18451",
+  "127.0.0.1:18452",
+  "127.0.0.1:18453",
+]
+
+# Real clients, each recorded once on loopback: python -m cbomviews record NAME
+clients = [
+  "clients/chrome-159.hello",
+  "clients/node-22.hello",
+  "clients/openssl-3.5.hello",
+  "clients/java-26.hello",
+  "clients/python-3.11.hello",
+  "clients/windows-curl.hello",
+]
+
+# The years the backlog is planned against. The reasons are in ../risk-model.md.
+[plan]
+quantum_early = 2030
+quantum_late = 2035
+critical_infrastructure = false     # true uses India's earlier dates; a service can also set it for itself
+
+[[services]]
+name = "payments"
+source = "apps/payments"
+data_class = "card data"
+critical_infrastructure = true       # banking is one of the critical sectors in India's plan
+shelf_life_years = 7
+trust_years = 2
+criticality = "high"
+exposure = "internet"
+
+[[services]]
+name = "records"
+source = "apps/records"
+data_class = "health records"
+shelf_life_years = 30
+trust_years = 5
+criticality = "high"
+exposure = "internet"
+
+[[services]]
+name = "archive"
+source = "apps/archive"
+data_class = "legal archive"
+shelf_life_years = 25
+trust_years = 25
+criticality = "medium"
+exposure = "partner"
+
+[[services]]
+name = "portal"
+source = "apps/portal"
+data_class = "public pages"
+shelf_life_years = 0
+trust_years = 1
+criticality = "low"
+exposure = "internet"
+
+[[services]]
+name = "reports"
+source = "apps/reports"
+data_class = "internal reports"
+shelf_life_years = 5
+trust_years = 1
+criticality = "medium"
+exposure = "internal"
+
+[[services]]
+name = "gateway"
+source = "apps/gateway"
+data_class = "identity data"
+shelf_life_years = 15
+trust_years = 3
+criticality = "high"
+exposure = "internet"
+
+[[services]]
+name = "billing"
+source = "apps/billing"
+data_class = "invoices"
+shelf_life_years = 8
+trust_years = 8
+criticality = "medium"
+exposure = "internal"
+
+[[services]]
+name = "notifier"
+source = "apps/notifier"
+data_class = "messages"
+shelf_life_years = 1
+trust_years = 1
+criticality = "low"
+exposure = "internal"
+
+[[services]]
+name = "ledger"
+source = "apps/ledger"
+data_class = "account ledger"
+shelf_life_years = 10
+trust_years = 15
+criticality = "high"
+exposure = "partner"
+
+[[services]]
+name = "backup"
+source = "apps/backup"
+data_class = "backups"
+shelf_life_years = 12
+trust_years = 2
+criticality = "medium"
+exposure = "internal"
+
+[[services]]
+name = "claims"
+source = "apps/claims"
+data_class = "insurance claims"
+shelf_life_years = 10
+trust_years = 7
+criticality = "medium"
+exposure = "partner"
+
+[[services]]
+name = "notices"
+source = "apps/notices"
+data_class = "public notices"
+shelf_life_years = 0
+trust_years = 1
+criticality = "low"
+exposure = "internet"
+
+[[services]]
+name = "pension"
+source = "apps/pension"
+data_class = "pension records"
+shelf_life_years = 30
+trust_years = 5
+criticality = "high"
+exposure = "internet"
+
+[[services]]
+name = "grievance"
+source = "apps/grievance"
+data_class = "citizen complaints"
+shelf_life_years = 10
+trust_years = 2
+criticality = "medium"
+exposure = "internet"
