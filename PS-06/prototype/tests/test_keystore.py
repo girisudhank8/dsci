@@ -123,3 +123,27 @@ def test_keystores_made_by_keytool(tmp_path, kind):
     (entry,) = store.entries
     assert (entry.alias, entry.kind, entry.certificate.key_identity.name) == ("pay", "private key", "RSA-2048 key")
     assert entry.certificate.fingerprint.upper() in listed.replace(":", "")
+
+
+def test_bags_inside_bags_are_read_but_not_without_end():
+    from cbomviews.keystore import NESTED, SECRET, Keystore, _bags
+    tlv = lambda tag, body: bytes([tag]) + (bytes([len(body)]) if len(body) < 128 else b"\x82" + len(body).to_bytes(2, "big")) + body
+
+    def oid(text):
+        first, second, *rest = map(int, text.split("."))
+        out = bytes([first * 40 + second])
+        for n in rest:
+            part = [n & 127]
+            while n := n >> 7:
+                part.insert(0, n & 127 | 128)
+            out += bytes(part)
+        return tlv(6, out)
+    bag = lambda kind, value: tlv(0x30, oid(kind) + tlv(0xA0, value))
+    content = tlv(0x30, bag(SECRET, tlv(0x30, b"")))
+    for depth, found in ((1, 1), (4, 1), (9, 0)):
+        nested = content
+        for _ in range(depth):
+            nested = tlv(0x30, bag(NESTED, nested))
+        store = Keystore("x.p12", "PKCS#12")
+        _bags(nested[2:] if nested[1] < 128 else nested[4:], store, [], [], 0)
+        assert len(store.entries) == found, depth

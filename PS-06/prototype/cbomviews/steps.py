@@ -9,10 +9,11 @@ cutting anyone off:
 Every step names the steps it has to wait for. A step is as urgent as the most
 urgent finding that waits for it. Steps of the same wave can run in parallel.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from .identity import group_identity
-from .model import PROTOCOLS
+from .clients import agree
+from .identity import group_identity, ssh_identities
+from .model import words_for
 
 HYBRID = group_identity("X25519MLKEM768")
 HOST_KEY = "ssh-mldsa44-ed25519"
@@ -45,7 +46,9 @@ def _short(identity):
 
 def _allow(address, deciding, result, outcomes, standard, contradictions):
     """Offer post-quantum first and keep everything that works today."""
-    words, accepted = PROTOCOLS[result.protocol], result.accepted
+    if deciding and deciding.words and deciding.words.setting == "ssl_policy":
+        return _allow_by_policy(address, deciding, outcomes, contradictions)
+    words, accepted = words_for(deciding, result.protocol), result.accepted
     configured = [g.identity for g in deciding.groups or []] if deciding else []
     current = configured or list(dict.fromkeys(f.identity for f in accepted if not f.symbol.startswith("TLSv1.2")))
     new = [i for i in configured if i in standard or i.post_quantum and not i.pre_standard] or [HYBRID]
@@ -74,8 +77,24 @@ def _allow(address, deciding, result, outcomes, standard, contradictions):
             action = next((c.fix for c in contradictions if c.type in ("blocked-upgrade", "silent-downgrade")), f"Reload the server that uses {where}")
         else:
             action = f"{'Move' if new[0] in current else 'Add'} {wanted} to the front of the list at {where}, and keep the other groups"
-    separator = "," if result.protocol == "SSH" else ":"
-    setting = {"where": where, "directive": words.setting, "groups": separator.join(names)} if deciding and all(names) else None
+    setting = {"where": where, "directive": words.setting, "groups": words.separator.join(names)} if deciding and all(names) else None
+    return Step(f"allow|{address}", "allow", action, [where], note=f"Needs {words.needs} on that server", setting=setting)
+
+
+def _allow_by_policy(address, deciding, outcomes, contradictions):
+    """An AWS listener takes a named policy. Its group list cannot be written by hand."""
+    words, where, new, setting = deciding.words, deciding.protocols_at, deciding.better_policy, None
+    offered = {group_identity(g) for g in deciding.better_groups}
+    stranded = [o.client.name for o in outcomes if o.identity and not o.client.offers & offered and not o.detail.startswith("TLSv1.2")]
+    if new is None:
+        action = f"Find out which ssl_policy {where} sets, then change it to a policy with PQ in its name that keeps the groups in use today"
+    elif stranded:
+        action = f"Choose an ssl_policy at {where} with PQ in its name. The nearest one is {new}, but {', '.join(stranded)} would lose access with it"
+    else:
+        setting = {"where": where, "directive": words.setting, "groups": new}
+        action = f"Change ssl_policy at {where} to {new}, which keeps every TLS version, cipher and group of the old one"
+        if new == deciding.policy:
+            action = next((c.fix for c in contradictions if c.type == "blocked-upgrade"), f"Apply the file again: {where} already names {new}")
     return Step(f"allow|{address}", "allow", action, [where], note=f"Needs {words.needs} on that server", setting=setting)
 
 
@@ -90,7 +109,7 @@ def _at_endpoint(address, rows, items, contradictions, copies):
     evidence = accepted if answered else list(deciding.groups or []) if deciding else []
     standard = {f.identity for f in accepted if f.identity.post_quantum and not f.identity.pre_standard}
     strong = {f.identity for f in accepted if f.identity.post_quantum}
-    words = PROTOCOLS[results[0].protocol]
+    words = words_for(deciding, results[0].protocol)
     places = {address} | {g.where for g in (deciding.groups or [] if deciding else [])}
     exchange = [i for i in items if i.service in services and i.queue == "key-exchange" and places & set(i.where)]
     here = [c for c in contradictions if c.endpoint == address]
@@ -127,6 +146,8 @@ def _at_endpoint(address, rows, items, contradictions, copies):
     if old or tls12:
         server = next((r.server for r in routes if r.server and "TLSv1.2" in r.server.protocols), None)
         what = [f"remove {', '.join(sorted(groups))} ({deciding.groups[0].where if deciding and deciding.groups else address})"] if groups else []
+        if groups and deciding and deciding.policy:
+            what = [f"change ssl_policy ({deciding.protocols_at}) to one without {', '.join(sorted(groups))}, once AWS offers one"]
         what += [f"turn off TLSv1.2 ({server.protocols_at if server else address})"] if tls12 else []
         behind = [o.client for o in connected if not o.client.offers & (strong or {HYBRID})]
         waits = [step("client", f"{c.name}|key-exchange", f"Update {c.name} so that it supports {words.call(HYBRID)}") for c in behind]
@@ -135,15 +156,38 @@ def _at_endpoint(address, rows, items, contradictions, copies):
              closes=keys("hidden-fallback", "open-fallback", *([] if allowed else ["silent-downgrade"])) + [i.key for i in exchange],
              note="Clients that are not recorded may still need it" if outcomes else "")
 
-    for route, cert in [(r, c) for r, _, found in rows for c in found if c.key_identity.quantum_vulnerable]:
-        services = [route.service or f"(unmatched) {address}"]
-        waits = [] if cert.self_signed else [step("issuer", cert.issuer, f"Get {cert.issuer} to issue ML-DSA certificates")]
+    answer = results[0]
+    weak = [n for n in dict.fromkeys(n for names in answer.lists.values() for n in names) if any(i.classically_broken for i in ssh_identities(n))] \
+        if answer.protocol == "SSH" else []
+    if weak:            # breakable without a quantum computer, so this does not wait for the post-quantum work
+        rest = replace(answer, lists={k: [n for n in names if n not in weak] for k, names in answer.lists.items()})
+        stuck = [o.client for o in connected if agree(o.client, rest).result == "refused"]
+        waits = [step("client", f"{c.name}|weak", f"Update {c.name}, which only works with {', '.join(weak)}") for c in stuck]
+        step("close", f"weak|{address}", f"Turn off {', '.join(weak)} at {address}", where=[address], needs=before + waits,
+             closes=[i.key for i in items if i.queue == "fix-now" and i.service in services and address in i.where and "code" not in i.views],
+             note="Clients that are not recorded may still need it" if outcomes else "Find out first who still uses it")
+
+    def new_certificate(route, name, what, issuer, **more):
+        """Everyone who checks a certificate has to accept the new kind before it is replaced."""
+        waits = [step("issuer", issuer, f"Get {issuer} to issue ML-DSA certificates")] if issuer else []
         waits += [learn] if learn else []
         waits += [step("client", f"{o.client.name}|certificate", f"Update {o.client.name} so that it accepts ML-DSA certificates")
                   for o in connected if not o.client.checks_ml_dsa]
-        step("certificate", cert.file, f"Replace the {cert.key_identity.name.removesuffix(' key')} certificate {cert.file} with an ML-DSA one",
-             where=list(dict.fromkeys([cert.file] + copies.get(cert.fingerprint, []))), needs=waits, note=f"It expires on {cert.not_after:%d %b %Y}, which is a natural moment for the change",
-             closes=[i.key for i in items if i.service in services and cert.file in i.where])
+        step("certificate", name, f"Replace {what} with an ML-DSA one", needs=waits, **more)
+
+    for route, cert in [(r, c) for r, _, found in rows for c in found if c.key_identity.quantum_vulnerable]:
+        services = [route.service or f"(unmatched) {address}"]
+        new_certificate(route, cert.file, f"the {cert.key_identity.name.removesuffix(' key')} certificate {cert.file}", None if cert.self_signed else cert.issuer,
+                        where=list(dict.fromkeys([cert.file] + copies.get(cert.fingerprint, []))),
+                        note=f"It expires on {cert.not_after:%d %b %Y}, which is a natural moment for the change",
+                        closes=[i.key for i in items if i.service in services and cert.file in i.where])
+    for route, found, f in [(r, found, f) for r, _, found in rows for f in (r.server.also if r.server else [])
+                            if f.view == "config" and f.identity.function == "key" and f.identity.quantum_vulnerable]:
+        services = [route.service or f"(unmatched) {address}"]
+        places.add(f.where)
+        if f.identity not in {c.key_identity for c in found}:          # otherwise the step for the certificate itself covers it
+            new_certificate(route, f.where, f"the {_short(f.identity).removesuffix(' key')} certificate that {f.symbol} asks for", f"the issuer of {f.symbol}",
+                            where=[f.where], closes=[i.key for i in items if i.service in services and f.where in i.where])
     keys = {f.identity for x in results for f in x.also if f.identity.function == "signature"}
     weak = {i for i in keys if i.quantum_vulnerable}
     if weak:            # a server can show several host keys, and each client takes one it knows
@@ -175,6 +219,9 @@ def _in_code(items, contradictions, elsewhere, keystores):
                 action = f"Convert {one} of {i.service} to PKCS#12 locked with AES-256: keytool -importkeystore"
                 note = "Keep the old file until every program reads the new one"
             yield Step(f"code|{i.key}", "code", action, stores, [i.service], closes=[i.key], note=note)
+        elif i.views == ["config"] and i.identity.function == "key" and places:
+            yield Step(f"code|{i.key}", "code", f"Replace the {_short(i.identity)} that {places[0]} creates. Use {i.replacement}", places, [i.service],
+                       closes=[i.key], note="First find out who checks or uses this key, because the file does not say")
         elif "code" in i.views and places:
             yield Step(f"code|{i.key}", "code", f"Replace {_short(i.identity)} in the code of {i.service}. Use {i.replacement}", places,
                        [i.service], closes=[i.key], note=CODE_NOTES.get(i.queue, "Check whether stored data still needs the old one"))

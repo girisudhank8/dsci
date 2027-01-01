@@ -340,3 +340,78 @@ def test_keystore_mistakes_are_explained(with_store):
         run_scan(with_store('keystores = ["no.p12"]'))
     s = run_scan(with_store('keystores = ["new.p12"]\nkeystore_password_env = "NOT_SET"'))
     assert any("NOT_SET" in g for g in s["gaps"]) and s["keystores"][0]["entries"][0]["key"] is None
+
+
+INFRA = """
+kind: ConfigMap
+metadata: {name: ingress-nginx-controller}
+data: {ssl-protocols: TLSv1.3, ssl-ecdh-curve: "X25519MLKEM768:X25519"}
+---
+kind: Ingress
+metadata: {name: pay}
+spec:
+  tls: [{secretName: pay-tls}]
+  defaultBackend: {service: {name: pay, port: {number: 80}}}
+---
+kind: Service
+metadata: {name: pay}
+spec: {ports: [{port: 80, targetPort: 5001}]}
+---
+kind: Secret
+metadata: {name: pay-tls}
+data: {tls.crt: CERT}
+---
+kind: Certificate
+metadata: {name: other}
+spec: {secretName: unrelated}
+"""
+
+
+@pytest.fixture
+def on_kubernetes(estate, certificate, tmp_path):
+    path, port = estate("X25519", "X25519")
+    (tmp_path / "deploy").mkdir()
+    encoded = __import__("base64").b64encode(certificate[0].read_bytes()).decode()
+    (tmp_path / "deploy" / "pay.yaml").write_text(INFRA.replace("CERT", encoded))
+    text = path.read_text().replace('configs = ["nginx.conf"]', 'infrastructure = ["deploy"]')
+    path.write_text(text + f'[addresses]\n"Ingress/pay" = "127.0.0.1:{port}"\n')
+    return path
+
+
+def test_kubernetes_files_are_compared_with_the_live_endpoint(on_kubernetes):
+    s = run_scan(on_kubernetes)
+    (r,) = s["routes"]
+    assert (r["service"], r["config"]) == ("pay", "deploy/pay.yaml:6") and r["config_allows"] == ["ECDH-X25519 key-exchange", "X25519MLKEM768 key-exchange"]
+    assert [c["type"] for c in s["contradictions"]] == ["blocked-upgrade"]
+    assert s["certificates"][0]["file"] == "deploy/pay.yaml:18" and r["certificates"] == [s["certificates"][0]["fingerprint"]]
+    assert any(a["name"] == "RSA-2048 key" and o["service"] == "(unmatched) deploy/pay.yaml" for a in s["assets"] for o in a["occurrences"])
+    assert main(["scan", str(on_kubernetes), "--out", str(on_kubernetes.parent / "out")]) == 0
+
+
+def test_infrastructure_mistakes_are_explained(tmp_path, capsys):
+    (tmp_path / "x.tf").write_text("")
+    for text, problem in (('infrastructure = ["gone"]\n', "gone"), ('infrastructure = ["x.tf"]\n[addresses]\n"Ingress/a" = "port 5"\n', "Ingress/a")):
+        (tmp_path / "estate.toml").write_text(text)
+        assert main(["scan", str(tmp_path / "estate.toml")]) == 2 and problem in capsys.readouterr().err
+
+
+def test_keys_named_in_infrastructure_files_belong_to_a_step(on_kubernetes, client):
+    file = on_kubernetes.parent / "deploy" / "pay.yaml"
+    file.write_text(file.read_text().partition("---\nkind: Secret")[0] + "---\nkind: Certificate\nmetadata: {name: pay}\nspec: {secretName: pay-tls}\n")
+    (file.parent / "keys.tf").write_text('resource "aws_kms_key" "sign" {\n  customer_master_key_spec = "ECC_NIST_P256"\n}\n')
+    with_clients(on_kubernetes, client)
+    s = run_scan(on_kubernetes)
+    assert {i["key"] for i in s["items"]} <= {k for x in s["steps"] for k in x["closes"]}
+    certificate = next(x for x in s["steps"] if x["kind"] == "certificate")
+    assert certificate["where"] == ["deploy/pay.yaml:16"] and "Certificate/pay" in certificate["action"]
+    assert certificate["needs"] == ["issuer|the issuer of Certificate/pay"]         # the recorded client checks ML-DSA already
+    key = next(x for x in s["steps"] if x["where"] == ["deploy/keys.tf:2"])
+    assert key["action"].startswith("Replace the EC-P-256 key that deploy/keys.tf:2 creates")
+
+
+def test_a_request_and_the_certificate_it_made_are_one_step(on_kubernetes):
+    file = on_kubernetes.parent / "deploy" / "pay.yaml"
+    file.write_text(file.read_text() + "---\nkind: Certificate\nmetadata: {name: pay}\nspec: {secretName: pay-tls}\n")
+    s = run_scan(on_kubernetes)
+    assert [x["where"] for x in s["steps"] if x["kind"] == "certificate"] == [["deploy/pay.yaml:18"]]
+    assert next(i for i in s["items"] if i["service"] == "pay" and i["name"] == "RSA-2048 key")["where"][:1]

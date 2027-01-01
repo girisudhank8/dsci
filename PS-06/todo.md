@@ -12,7 +12,7 @@ Item 1 was approved separately and is finished. Items 2 to 12 were approved on 1
 | 2 | **Comparison with CBOMkit (done: [comparison.md](comparison.md))**, the baseline to beat | One table shows what each tool finds in the same lab, including where CBOMkit is better | A |
 | 3 | **Go (done)**, the third source language | Planted Go services are found with file and line | B |
 | 4 | **Keystores (done)**: JKS and PKCS#12 | Type, size and fingerprint are listed, and no private key is ever read | None |
-| 5 | **Infrastructure files**: Terraform and Kubernetes | TLS settings in them are compared with the live endpoint | None |
+| 5 | **Infrastructure files (done)**: Terraform and Kubernetes | TLS settings in them are compared with the live endpoint | None |
 | 6 | **Container images** | Certificates, configuration and crypto libraries are found inside an image, by layer | C |
 | 7 | **Real nginx** in place of the test servers | The rule about shared ports is confirmed on real nginx, or corrected | C |
 | 8 | **Binaries** for Linux and Windows | Linked crypto libraries and imported functions are found. Constants count only as weak evidence | D |

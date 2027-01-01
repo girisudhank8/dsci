@@ -14,7 +14,7 @@ Last updated: 1 January 2027
 | Compiled binaries | Not started | |
 | Container images | Not started | |
 | Configuration files | Partly | nginx and OpenSSH |
-| Infrastructure-as-code files | Not started | |
+| Infrastructure-as-code files | Working | Kubernetes (ingress-nginx, Traefik, Envoy Gateway, cert-manager) and Terraform (AWS load balancers, keys on AWS, Azure and Google). Tested only on our own files. Helm templates and other load balancers are named as gaps |
 | Live TLS endpoints | Working | Tested on local OpenSSL servers, not on real nginx |
 | Live SSH endpoints | Working | Tested on real OpenSSH 10.2 servers. Real clients confirmed every prediction. Source code that uses SSH is not read |
 | Certificates | Partly | PEM files only |
@@ -28,7 +28,7 @@ Last updated: 1 January 2027
 | Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 9. Partly: 4. Not started: 4.**
+**Working: 10. Partly: 4. Not started: 3.**
 
 ## Extra features, beyond the problem statement
 
@@ -41,9 +41,9 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 573 passed |
-| Planted findings detected | 14 of 14, no false alarms |
-| Post-quantum connections, before and after the plan's first steps | 14, then 43, of 86 |
+| Automated tests | 612 passed |
+| Planted findings detected | 15 of 15, no false alarms |
+| Post-quantum connections, before and after the plan's first steps | 14, then 49, of 98 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
 | Clients cut off by those first steps | 0 |
 | Calls found in 9 real Python packages, compared with CBOMkit | 42 of 56, CBOMkit 27 of 56, neither with a wrong report |
@@ -52,7 +52,7 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are Terraform and Kubernetes files.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are container images.
 
 ## For the team
 
@@ -78,3 +78,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Wrote the [to-do list](todo.md) |
 | 1 January 2027 | Compared with CBOMkit on the lab and on 23 real packages. It showed gaps in our Python scanner, now fixed |
 | 1 January 2027 | Added Go and keystores |
+| 1 January 2027 | Added Kubernetes and Terraform files. Checking the result showed backlog items without a step in the plan; every item now has one |

@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -20,9 +21,10 @@ from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
 
 from cbomviews.__main__ import main
+from cbomviews.config_infra import read_infrastructure
 from cbomviews.config_nginx import scan_config
 from cbomviews.config_ssh import scan_sshd_config
-from cbomviews.identity import ssh_identities
+from cbomviews.identity import group_name, ssh_identities
 from lab.keystores import PASSWORD_ENV, write_jks, write_pkcs12
 from lab.ssh_server import SshServer, find_clients, find_sshd, really_gets
 from lab.tls_server import LabServer, find_openssl, make_certificate
@@ -67,9 +69,10 @@ def follow_plan(folder, steps):
     for setting in sorted((s["setting"] for s in steps if s["setting"]), key=lambda x: -int(x["where"].rpartition(":")[2])):
         file, _, n = setting["where"].rpartition(":")
         lines, n = (folder / file).read_text(encoding="utf-8").splitlines(), int(n)
-        tls = setting["directive"] == "ssl_ecdh_curve"
-        new = f"    {setting['directive']} {setting['groups']};" if tls else f"{setting['directive']} {setting['groups']}"
-        if lines[n - 1].split()[0] == setting["directive"]:
+        name, groups = setting["directive"], setting["groups"]
+        new = {"ssl_ecdh_curve": f"    {name} {groups};", "ssl-ecdh-curve": f'  {name}: "{groups}"',
+               "ssl_policy": f'  {name} = "{groups}"'}.get(name, f"{name} {groups}")
+        if lines[n - 1].split()[0].rstrip(":") == name:
             lines[n - 1] = new
         else:                               # the plan names the start of the block, so nothing is set there yet
             lines.insert(n, new)
@@ -91,8 +94,12 @@ def confirm_ssh(scan, live):
     return problems
 
 
-def configured_groups(conf, port):
-    """What a server that follows nginx.conf would use: the first block on the port decides."""
+def configured_groups(estate, conf, port):
+    """What a server that follows its file would use. In nginx.conf the first block on the port decides."""
+    addresses = tomllib.loads((estate / "estate.toml").read_text(encoding="utf-8"))["addresses"]
+    for s in read_infrastructure([estate / "infra"], estate, addresses).servers:
+        if s.listens[0][1] == port:
+            return ":".join(group_name(g.identity) for g in s.groups)
     blocks = scan_config(conf.read_text(encoding="utf-8"), conf.name).servers
     line = next(b for b in blocks if any(p == port for _, p, _ in b.listens)).groups[0].line
     return conf.read_text(encoding="utf-8").splitlines()[line - 1].split()[1].rstrip(";")
@@ -116,7 +123,7 @@ def run():
     if WORK.exists():
         shutil.rmtree(WORK)
     estate = WORK / "estate"
-    for name in ("apps", "clients", "ssh"):
+    for name in ("apps", "clients", "infra", "ssh"):
         shutil.copytree(LAB / name, estate / name)
     for name in ("estate.toml", "nginx.conf"):
         shutil.copy(LAB / name, estate / name)
@@ -195,7 +202,7 @@ def run():
                 file = f"ssh/{by_port[port]}.conf"
                 serve_ssh(by_port[port], ",".join(scan_sshd_config((estate / file).read_text(encoding="utf-8"), file).servers[0].names_in_order))
             elif port:
-                serve(next(n for n, live in expected["live"].items() if live["port"] == port), configured_groups(conf, port))
+                serve(next(n for n, live in expected["live"].items() if live["port"] == port), configured_groups(estate, conf, port))
         with contextlib.redirect_stdout(io.StringIO()):
             after = scan("after")
         problems += confirm_ssh(after, ssh["live"]) if ssh["live"] else []

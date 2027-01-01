@@ -86,6 +86,20 @@
         "TLSv1.3"
       ],
       "server_order_wins": true
+    },
+    "permits": {
+      "port": 18454,
+      "groups": "X25519:P-256",
+      "protocols": [
+        "TLSv1.3"
+      ]
+    },
+    "forms": {
+      "port": 18455,
+      "groups": "X25519:P-256:P-384:P-521",
+      "protocols": [
+        "TLSv1.3"
+      ]
     }
   },
   "contradictions": [
@@ -154,6 +168,12 @@
       "grievance",
       "127.0.0.1:18453",
       null
+    ],
+    [
+      "blocked-upgrade",
+      "permits",
+      "127.0.0.1:18454",
+      null
     ]
   ],
   "traps": {
@@ -164,6 +184,7 @@
     "claims": "DES only in a comment and a string; the Java post-quantum setting is for outgoing calls",
     "grievance": "DES and SHA-1 only in a comment and a string; the Go post-quantum setting is for outgoing calls",
     "notices": "classical everywhere, so it needs migration but nothing disagrees",
+    "forms": "the AWS policy and the server agree, so nothing may be reported; a key in a comment must not be found",
     "pension": "its own group list is correct but another site on the same port decides"
   },
   "must_be_gaps": [
@@ -206,6 +227,7 @@
   },
   "fix_must_name": {
     "pension": "Change the default server",
+    "permits": "controller has loaded its ConfigMap",
     "grievance": "List the post-quantum group first"
   },
   "client_gets": {

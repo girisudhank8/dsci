@@ -196,3 +196,10 @@ def test_a_hash_called_through_a_function_value_is_called():
         func main() { digest(md5.New) }
     """, ["crypto/md5", "hash"])
     assert [(f.identity.name, f.evidence, f.line, f.symbol) for f in r.findings] == [("MD5 hash", "called", 7, "digest")]
+
+
+def test_a_port_put_together_by_a_function():
+    for call, ports in (('fmt.Sprintf(":%d", 8443)', [8443]), ('net.JoinHostPort("127.0.0.1", "8444")', [8444]), ('strings.ToLower(":8445")', []),
+                        ('fmt.Sprintf("%d", 8446)', [])):
+        r = scan(f"func main() {{ http.ListenAndServe({call}, nil) }}", ["fmt", "net", "net/http", "strings"])
+        assert [p for p, _ in r.listens] == ports, call

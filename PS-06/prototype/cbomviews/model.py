@@ -32,14 +32,20 @@ class Protocol:
     block: str                  # where the setting goes if it is missing
     restart: str                # what to do when the running server does not follow its file
     record: str = ""            # extra words for the record command
+    separator: str = ":"        # between two names in that line
 
 
 PROTOCOLS = {
     "TLS": Protocol("TLS", "ssl_ecdh_curve", "OpenSSL 3.5 or later", group_name, "the server block at",
                     "Reload it, check that its OpenSSL is 3.5 or later, and check for another TLS terminator in front"),
     "SSH": Protocol("SSH", "KexAlgorithms", "OpenSSH 9.9 or later", ssh_name, "the sshd configuration at",
-                    "Restart sshd, and check that its OpenSSH is 9.9 or later", " --ssh"),
+                    "Restart sshd, and check that its OpenSSH is 9.9 or later", " --ssh", ","),
 }
+
+
+def words_for(server, protocol):
+    """A Kubernetes or Terraform file has its own words for the same setting."""
+    return getattr(server, "words", None) or PROTOCOLS[protocol]
 
 
 @dataclass

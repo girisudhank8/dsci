@@ -1,5 +1,6 @@
 """Read the estate file, run every step, and return one plain dictionary."""
 import os
+import re
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -7,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clients as recorded
-from .certs import read_certificate
+from .certs import Certificate, read_certificate
+from .config_infra import read_infrastructure
 from .config_nginx import scan_config
 from .config_ssh import scan_sshd_config
 from .contradictions import dormant, on_route
@@ -69,6 +71,12 @@ def load_estate(path):
     for c in estate.get("configs", []) + estate.get("ssh_configs", []):
         if not (path.parent / c).is_file():
             raise EstateError(f"configuration file {c} does not exist")
+    for c in estate.get("infrastructure", []):
+        if not (path.parent / c).exists():
+            raise EstateError(f"infrastructure file or folder {c} does not exist")
+    for name, address in estate.get("addresses", {}).items():
+        if not re.fullmatch(r"\S+:\d+", str(address)):
+            raise EstateError(f"[addresses] {name}: write the value as address:port")
     for e in estate.get("endpoints", []):
         host, _, port = e.removeprefix(SSH).rpartition(":")
         if not port.isdigit():
@@ -129,6 +137,9 @@ def run_scan(path):
             block.folder = file.parent
         servers += config.servers
         gaps += config.gaps
+    infrastructure = read_infrastructure([root / c for c in estate.get("infrastructure", [])], root, estate.get("addresses", {}))
+    servers += infrastructure.servers
+    gaps += infrastructure.gaps
 
     endpoints = estate.get("endpoints", [])
     links = link(services, servers, [e.removeprefix(SSH) for e in endpoints], {e.removeprefix(SSH) for e in endpoints if e.startswith(SSH)})
@@ -158,7 +169,7 @@ def run_scan(path):
         found += result.accepted + result.also + (route.server.also if route.server else [])
         served.append([])
         for shown in route.server.certificates if route.server else []:
-            cert = read_certificate(route.server.folder / shown, shown)
+            cert, shown = (shown, shown.file) if isinstance(shown, Certificate) else (read_certificate(route.server.folder / shown, shown), shown)
             if cert is None:
                 gaps.append(f"{route.server.where}: certificate {shown} could not be read")
                 continue
@@ -174,6 +185,11 @@ def run_scan(path):
         for c in on_route(route, code.get(route.service, []), result):
             if c.key not in {x.key for x in contradictions}:
                 contradictions.append(c)
+    for f in infrastructure.findings:               # a key that no endpoint uses still has to be replaced
+        if not any(route.server and f in route.server.also for route, _ in seen):
+            owner = f"(unmatched) {f.file}"
+            facts.setdefault(owner, Facts())
+            evidence.setdefault(owner, []).append(f)
     for name, e in ((n, e) for n, s in stores for e in s.entries if e.certificate and e.kind == "private key"):
         live = any(r.service == name and e.certificate.fingerprint in c for (r, _), c in zip(seen, served))     # then its use is known: TLS
         evidence[name].append(Finding("certificate" if live else "keystore", "present", e.certificate.key_identity, e.certificate.file))

@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -217,3 +218,37 @@ def test_a_certificate_shared_by_two_services_is_one_step_for_both():
     items = [i for name in ("a", "b") for i in rank(name, IMPORTANT, [Finding("certificate", "present", KEY, "a.pem")])]
     s, = migration_steps(seen, items, [])
     assert s.services == ["a", "b"] and s.closes == ["a|RSA-2048 key", "b|RSA-2048 key"]
+
+
+def policy(name, extra=""):
+    from cbomviews.config_infra import scan_infrastructure
+    text = f'resource "aws_lb_listener" "x" {{\n  protocol = "HTTPS"\n  ssl_policy = {name}\n{extra}}}\n'
+    return scan_infrastructure({"main.tf": text}, {"aws_lb_listener.x": AT}).servers[0]
+
+
+def test_an_aws_listener_gets_a_new_policy_and_not_a_group_list():
+    s = by_kind(steps(("a", policy('"ELBSecurityPolicy-TLS13-1-3-2021-06"'), result(["X25519", "P-256"], [CHROME, JAVA]))))
+    assert s["allow"].setting == {"where": "main.tf:3", "directive": "ssl_policy", "groups": "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"}
+    assert "keeps every TLS version, cipher and group" in s["allow"].action and s["allow"].note == "Needs a security policy with PQ in its name on that server"
+    assert "once AWS offers one" in s["close"].action
+
+
+def test_an_aws_policy_that_would_cut_a_client_off_is_not_proposed():
+    strict = policy('"ELBSecurityPolicy-TLS13-1-3-RFC9151-FIPS-2023-07"')       # its nearest policy offers P-384 and ML-KEM-1024 only
+    only_x25519 = SimpleNamespace(name="old-app", offers={group_identity("X25519")}, classical_first=False, checks_ml_dsa=False)
+    s = by_kind(steps(("a", strict, result(["X25519"], [only_x25519]))))
+    assert s["allow"].setting is None and "old-app would lose access" in s["allow"].action
+
+
+def test_an_unknown_policy_is_never_written_as_a_group_list():
+    s = by_kind(steps(("a", policy("var.x"), result(["X25519"], [JAVA]))))
+    assert s["allow"].setting is None and "ssl_policy" in s["allow"].action and "X25519MLKEM768 first" not in s["allow"].action
+
+
+def test_kubernetes_lists_are_written_in_the_words_of_the_controller():
+    from cbomviews.config_infra import scan_infrastructure
+    text = "kind: TLSOption\nmetadata: {name: d}\nspec: {minVersion: VersionTLS13, curvePreferences: [CurveP256, X25519]}\n"
+    block = scan_infrastructure({"t.yaml": text}, {"TLSOption/d": AT}).servers[0]
+    s = by_kind(steps(("a", block, result(["X25519", "P-256"], [JAVA]))))
+    assert s["allow"].setting == {"where": "t.yaml:3", "directive": "curvePreferences", "groups": "X25519MLKEM768, CurveP256, X25519"}
+    assert "Traefik" in s["allow"].note

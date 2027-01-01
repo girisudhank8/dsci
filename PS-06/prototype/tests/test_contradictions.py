@@ -211,3 +211,24 @@ def test_same_or_missing_list_under_a_default_server_is_clean():
 def test_server_that_follows_neither_list_is_still_drift():
     kinds_found = kinds(shared("X25519", "P-256", ["P-384"]))
     assert kinds_found == ["config-drift"]
+
+
+def infra(text, name):
+    from cbomviews.config_infra import scan_infrastructure
+    return scan_infrastructure({"f.tf" if "resource" in text else "f.yaml": text}, {name: AT}).servers[0]
+
+
+def test_fixes_use_the_words_of_the_place_they_apply_to():
+    ingress = infra('kind: ConfigMap\nmetadata: {name: c}\ndata: {ssl-ecdh-curve: "X25519MLKEM768"}\n---\nkind: Ingress\nmetadata: {name: i}\n'
+                    "spec: {tls: [{hosts: [a.lab]}]}\n", "Ingress/i")
+    (c,) = [c for c in find(ingress, endpoint(["X25519"])) if c.type == "blocked-upgrade"]
+    assert "controller has loaded its ConfigMap" in c.fix and "f.yaml:3" in c.fix
+    listener = infra('resource "aws_lb_listener" "l" {\n protocol = "TLS"\n ssl_policy = "ELBSecurityPolicy-TLS13-1-3-2021-06"\n}\n', "aws_lb_listener.l")
+    (c,) = [c for c in find(listener, endpoint(["X25519", "P-256"]), code(PQ_CODE)) if c.type == "blocked-upgrade"]
+    assert "change ssl_policy to ELBSecurityPolicy-TLS13-1-3-PQ-2025-09 at f.tf:3" in c.fix
+
+
+def test_an_aws_post_quantum_policy_is_an_open_fallback_with_no_policy_to_close_it():
+    both = infra('resource "aws_lb_listener" "l" {\n protocol = "TLS"\n ssl_policy = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"\n}\n', "aws_lb_listener.l")
+    (c,) = [c for c in find(both, endpoint(["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "X25519"])) if c.type == "open-fallback"]
+    assert "once AWS offers one" in c.fix

@@ -15,6 +15,7 @@ from cbomviews.endpoint_ssh import probe
 from cbomviews.endpoint_tls import NotInLab
 from cbomviews.identity import group_identity, ssh_identities, ssh_name
 from cbomviews.link import Route, Service, link
+from cbomviews.rank import Facts, rank
 from cbomviews.scan import EstateError, run_scan
 from cbomviews.steps import migration_steps
 from lab.ssh_server import SshServer, connect, find_clients, find_sshd, really_gets
@@ -399,3 +400,19 @@ def test_the_server_really_stops_and_leaves_no_key():
     server = SshServer(CURVE).start()
     server.stop()
     assert server.process.poll() is not None and probe("127.0.0.1", server.port, timeout=1).inconclusive
+
+
+def test_names_that_are_broken_today_get_their_own_step(speak):
+    weak = "diffie-hellman-group14-sha1"
+    able, stuck = client("curve25519-sha256", "able"), client(weak, "stuck")
+    r = Route(None, "vault", None, protocol="SSH")
+    answer = ask(speak, f"curve25519-sha256,{weak}")
+    r.endpoint = answer.address
+    for clients, needs in (([able], []), ([able, stuck], ["client|stuck|weak"])):
+        answer.clients[:] = [agree(c, answer) for c in clients]
+        items = rank("vault", Facts(), answer.accepted + answer.also)
+        found = migration_steps([(r, answer, [])], items, [])
+        step = next(s for s in found if s.key == f"close|weak|{r.endpoint}")
+        assert weak in step.action and "curve25519" not in step.action and "vault|SHA-1 hash" in step.closes
+        assert [n for n in step.needs if n.startswith("client")] == needs
+    assert {i.key for i in items} <= {k for s in found for k in s.closes}

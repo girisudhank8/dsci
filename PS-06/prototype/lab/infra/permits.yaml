@@ -1,0 +1,64 @@
+# permits runs in Kubernetes. The ConfigMap asks for post-quantum, but the running controller has not loaded it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+data:
+  ssl-protocols: "TLSv1.3"
+  ssl-ecdh-curve: "X25519MLKEM768:X25519"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: permits
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [permits.lab]
+      secretName: permits-tls
+  rules:
+    - host: permits.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: permits, port: {name: web}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: permits
+spec:
+  selector: {app: permits}
+  ports:
+    - {name: web, port: 80, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: permits
+spec:
+  selector:
+    matchLabels: {app: permits}
+  template:
+    metadata:
+      labels: {app: permits}
+    spec:
+      containers:
+        - name: app
+          image: registry.lab/permits:1.4
+          ports:
+            - {name: http, containerPort: 15015}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: permits
+spec:
+  secretName: permits-tls
+  dnsNames: [permits.lab]
+  privateKey:
+    algorithm: RSA
+    size: 2048

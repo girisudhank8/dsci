@@ -11,7 +11,7 @@ migration. It becomes a `hidden-fallback` if the configuration does not admit it
 from dataclasses import dataclass, field
 
 from .endpoint_tls import FFDHE, RSA_TRANSPORT
-from .model import PROTOCOLS
+from .model import words_for
 
 
 @dataclass
@@ -81,6 +81,10 @@ def _downgraded(base, standard, groups, outcomes, protocol):
         [_says(standard[0])] + [f"{o.client.name} offers {_names(o.client.offers & shared)} and gets {_names([o.identity])}" for o in hit], fix)]
 
 
+def _add_post_quantum(deciding):
+    return f"change ssl_policy to {deciding.better_policy}" if deciding.better_policy else "add a post-quantum group"
+
+
 def _closing_order(outcomes, strong, steps):
     """How to turn classical off without locking anyone out, as far as the recorded clients tell."""
     steps = ", ".join(steps)
@@ -100,8 +104,9 @@ def on_route(route, code, result):
     nginx picks the groups in the default server, before it knows which site the client wants
     (measured in arXiv 2609.07849; the nginx manual does not say so). Protocol versions do
     follow the site, with OpenSSL 1.1.1 or later."""
-    server, found, words = route.server, [], PROTOCOLS[result.protocol]
+    server, found = route.server, []
     deciding = route.governor or server
+    words = words_for(deciding, result.protocol)
     base = (route.service, route.endpoint)
     accepted = {f.identity for f in result.accepted}
     pq = [f for f in result.accepted if f.identity.post_quantum]
@@ -128,7 +133,8 @@ def on_route(route, code, result):
             if server and "TLSv1.2" in server.protocols:
                 evidence.append(f"{server.protocols_at} allows TLSv1.2, which has no post-quantum key exchange")
         if any(not f.symbol.startswith("TLSv1.2") for f in classical):
-            steps.append("remove the classical groups" + (f" ({groups[0].where})" if groups else ""))
+            steps.append(f"change ssl_policy ({deciding.protocols_at}) to one without classical groups, once AWS offers one" if deciding and deciding.policy
+                         else "remove the classical groups" + (f" ({groups[0].where})" if groups else ""))
         evidence += [f"{o.client.name} gets {_names([o.identity])}" for o in result.clients if o.result == "classical"]
         found.append(Contradiction(
             "open-fallback" if declared == "yes" else "hidden-fallback", *base, f"accepts post-quantum but also {_names([f.identity for f in classical])}",
@@ -141,12 +147,12 @@ def on_route(route, code, result):
         if moved:
             fix = f"Move {_names([f.identity for f in moved])} from ssl_ciphers at {moved[0].where} to ssl_ecdh_curve"
         elif overruled and not any(g.identity.post_quantum for g in groups):
-            fix = (f"Change the default server, not this site: set the post-quantum group at "
+            fix = (f"Change the default server, not this site: {_add_post_quantum(deciding)} at "
                    f"{groups[0].where if groups else deciding.where}. This affects every site on {route.endpoint}")
         elif any(f.view == "config" for f in refused_wanted):
             fix = f"The running server does not follow {groups[0].where}. {words.restart}"
         elif groups:
-            fix = f"Fix the proxy, not the application: add a post-quantum group at {groups[0].where}"
+            fix = f"Fix the proxy, not the application: {_add_post_quantum(deciding)} at {groups[0].where}"
         elif server:
             fix = f"Set {words.setting} in {server.where}. It needs {words.needs}"
         else:

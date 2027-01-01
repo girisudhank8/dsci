@@ -24,6 +24,10 @@ class ServerBlock:
     certificates: list = field(default_factory=list)
     protocol: str = "TLS"
     also: list = field(default_factory=list)            # SSH: ciphers, MACs and host keys the file names
+    words: object = None                                # model.Protocol, if this is not an nginx or sshd file
+    policy: str | None = None                           # AWS: the named policy that stands for the group list
+    better_policy: str | None = None                    # AWS: the nearest post-quantum policy
+    better_groups: list = field(default_factory=list)   # AWS: what that policy offers
     names_in_order: list = field(default_factory=list)  # SSH: KexAlgorithms exactly as written
 
     @property

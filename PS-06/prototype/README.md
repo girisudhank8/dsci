@@ -14,7 +14,7 @@ pip install -r requirements.txt
 python -m lab.run
 ```
 
-This starts small TLS and SSH servers on your own machine, scans 18 planted services (12 in Python, one in Java, one in Go, four SSH servers) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. Real SSH clients then confirm what the tool says they get. It takes under a minute.
+This starts small TLS and SSH servers on your own machine, scans 20 planted services (14 in Python, one in Java, one in Go, four SSH servers) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. Real SSH clients then confirm what the tool says they get. It takes under a minute.
 
 To scan something else, write an `estate.toml` like [lab/estate.toml](lab/estate.toml):
 
@@ -25,6 +25,8 @@ python -m cbomviews scan estate.toml --out results
 ```powershell
 python -m cbomviews diff old/scan.json new/scan.json --fail-on-new
 ```
+
+For Kubernetes and Terraform, list the files or folders as `infrastructure = ["deploy"]`. These files do not say at which address a service is reached, so add it under `[addresses]`, as in the lab: `"Ingress/permits" = "127.0.0.1:18454"`. If it is missing, the tool prints the exact name to use.
 
 For SSH, list the file as `ssh_configs = ["sshd_config"]` and the server as `endpoints = ["ssh://127.0.0.1:22"]`. Give the service the same `port`, because nothing else shows which service an SSH server belongs to.
 
@@ -66,7 +68,7 @@ python -m pytest
 | `steps.py` | The change order, and what has to wait for what | **Yes** (part of the main idea) |
 | `rank.py` | Queues, factors, tiers, reasons | **Yes** (risk model) |
 | `changes.py` | Compares two scans | **Yes** (change tracking) |
-| `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
+| `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `config_infra.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
 | `scan.py`, `export.py`, `dashboard.py`, `__main__.py` | Run it, write the CBOM and the page, command line | No |
 
 **This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the seven modules marked "Yes" yourselves before you submit.
@@ -75,10 +77,11 @@ It reuses ideas from the team's earlier Qubit-Guard project: the list of post-qu
 
 ## What it does not do yet
 
-- Reads Python, Java and Go source, nginx and OpenSSH configuration, TLS and SSH endpoints, PEM certificates, and JKS and PKCS#12 keystores. The PS also asks for binaries, containers and infrastructure files.
+- Reads Python, Java and Go source, nginx and OpenSSH configuration, Kubernetes and Terraform files, TLS and SSH endpoints, PEM certificates, and JKS and PKCS#12 keystores. The PS also asks for binaries and container images.
 - SSH: source code that opens SSH connections is not read, `Match` blocks are skipped, and a list that only changes the default (`+`, `-`, `^`) is reported as a gap.
 - Python: follows a key only inside one function or at file level. Algorithms passed between functions are listed as unresolved. The Java scanner does follow constants, wrapper methods and constructors across files.
 - Go: follows values inside one package only, and has not been tried on a real project.
+- Kubernetes and Terraform: only values written in the files are used. Helm templates, Terraform modules from elsewhere and values given on the command line become gaps. AWS policies come from [a table](cbomviews/aws-policies.txt) that was read from the AWS manual on 1 January 2027 and has to be refreshed. The lab plays both services with local servers, not with a real cluster or cloud account.
 - Keystores: types and sizes come from the certificates. Private keys are never unlocked. A PKCS#12 file shows its certificates only with a password, which is read from an environment variable and never stored.
 - Java: does not read BouncyCastle's own classes, SSLContext versions, or ports in Spring YAML files. It ignores the order of statements, so if a variable may hold two algorithms, both are listed.
 - The lab uses OpenSSL test servers in place of real nginx. That nginx takes the group list from the default server comes from a [published measurement](https://arxiv.org/abs/2609.07849), and we have not repeated it.
