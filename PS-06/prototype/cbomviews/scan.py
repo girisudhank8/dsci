@@ -201,29 +201,26 @@ def run_scan(path):
         facts.setdefault(owner, Facts())
         found = list(_in_effect(route) or [])
         found += result.accepted + result.also + (route.server.also if route.server else [])
-        served.append([])
-        for shown in route.server.certificates if route.server else []:
-            if isinstance(shown, Certificate):
-                cert, shown = shown, shown.file
-            else:
-                cert = read_certificate(route.server.folder / shown, shown) if route.server.folder else None
-            if cert is None:
-                gaps.append(f"{route.server.where}: certificate {shown} could not be read")
-                continue
-            certificates[cert.fingerprint] = cert
-            places.setdefault(cert.fingerprint, []).append(shown)
-            served[-1].append(cert.fingerprint)
-            if cert.holds_private_key:
-                note = f"{shown}: a private key is stored in the same file (not read)"
-                gaps += [note] if note not in gaps else []
-            found.append(Finding("certificate", "present", cert.key_identity, shown))
-            cert_days.setdefault(owner, {}).setdefault(cert.key_identity, []).append((cert.not_after - now).days)
+        prints, more = _server_certificates(route.server, certificates, places, gaps) if route.server else ([], [])
+        served.append(prints)
+        for fingerprint, finding in zip(prints, more):
+            cert_days.setdefault(owner, {}).setdefault(finding.identity, []).append((certificates[fingerprint].not_after - now).days)
+        found += more
         evidence[owner] = evidence.get(owner, []) + [f for f in found if f not in evidence.get(owner, [])]
         for c in on_route(route, code.get(route.service, []), result):
             if c.key not in {x.key for x in contradictions}:
                 contradictions.append(c)
+    used = {id(x) for r in links.routes for x in (r.server, r.governor)}
+    for server in (x for x in servers if id(x) not in used):        # a gap says that no endpoint uses it, but it is still in the files
+        owner = f"(unmatched) {server.where}"
+        prints, more = _server_certificates(server, certificates, places, gaps)
+        if found := list(dict.fromkeys((server.groups or []) + server.also + more)):
+            facts.setdefault(owner, Facts())
+            evidence.setdefault(owner, []).extend(found)
+        for fingerprint, finding in zip(prints, more):
+            cert_days.setdefault(owner, {}).setdefault(finding.identity, []).append((certificates[fingerprint].not_after - now).days)
     for f in infrastructure.findings:               # a key that no endpoint uses still has to be replaced
-        if not any(route.server and f in route.server.also for route, _ in seen):
+        if not any(f in x.also for x in servers):
             owner = f"(unmatched) {f.file}"
             facts.setdefault(owner, Facts())
             evidence.setdefault(owner, []).append(f)
@@ -295,6 +292,27 @@ def run_scan(path):
                     "certificates": [{"file": c.file, "layer": i.layer_of(c.file), "fingerprint": c.fingerprint} for c in i.certificates]} for i in images],
         "gaps": list(dict.fromkeys(gaps)),
     }
+
+
+def _server_certificates(server, certificates, places, gaps):
+    """(fingerprints, findings) of the certificates this server block names. Adds them to the two tables."""
+    prints, found = [], []
+    for shown in server.certificates:
+        if isinstance(shown, Certificate):
+            cert, shown = shown, shown.file
+        else:
+            cert = read_certificate(server.folder / shown, shown) if server.folder else None
+        if cert is None:
+            gaps.append(f"{server.where}: certificate {shown} could not be read")
+            continue
+        certificates[cert.fingerprint] = cert
+        places.setdefault(cert.fingerprint, []).append(shown)
+        if cert.holds_private_key:
+            note = f"{shown}: a private key is stored in the same file (not read)"
+            gaps += [note] if note not in gaps else []
+        prints.append(cert.fingerprint)
+        found.append(Finding("certificate", "present", cert.key_identity, shown))
+    return prints, found
 
 
 def _names(findings):

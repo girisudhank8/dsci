@@ -528,3 +528,16 @@ def test_source_libraries_and_ssh_addresses_in_the_cbom(estate):
     assert "image:p.tar" in linked()
     s["routes"][0]["protocol"] = "SSH"
     assert to_cyclonedx(s)["services"][0]["endpoints"] == [f"ssh://{s['routes'][0]['endpoint']}"]
+
+
+def test_a_server_block_without_an_endpoint_is_still_in_the_inventory(estate, tmp_path):
+    path, _ = estate("X25519", "X25519")
+    conf = tmp_path / "nginx.conf"
+    conf.write_text(conf.read_text().rstrip().removesuffix("}") + "\nserver { listen 9999 ssl; server_name b.lab; ssl_certificate cert.pem;\n ssl_ecdh_curve P-384; } }\n")
+    s = run_scan(path)
+    (seen,) = next(a for a in s["assets"] if a["name"] == "ECDH-P-384 key-exchange")["occurrences"]
+    assert (seen["service"], seen["view"], seen["file"]) == ("(unmatched) nginx.conf:5", "config", "nginx.conf") and seen["line"] == 6
+    key = next(a for a in s["assets"] if a["name"] == "RSA-2048 key")
+    assert {o["service"] for o in key["occurrences"]} == {"pay", "(unmatched) nginx.conf:5"}
+    assert any("no listed endpoint uses this server block" in g for g in s["gaps"])
+    assert any(i["name"] == "ECDH-P-384 key-exchange" and i["missing"] for i in s["items"])

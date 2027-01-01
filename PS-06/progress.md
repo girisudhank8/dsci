@@ -25,10 +25,10 @@ Last updated: 1 January 2027
 | Change tracking | Partly | The `diff` command can fail a build. It has not been set up in a real CI/CD pipeline |
 | CycloneDX 1.7 CBOM | Working | Passes schema validation |
 | CLI and dashboard | Working | |
-| Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
+| Precision and recall per source type | Partly | The scoring is ready, with sealed answers and confidence intervals. **A teammate has to plant the examples:** [accuracy-test.md](accuracy-test.md) |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 13. Partly: 3. Not started: 1.**
+**Working: 13. Partly: 4. Not started: 0.**
 
 ## Extra features, beyond the problem statement
 
@@ -43,7 +43,7 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 723 passed |
+| Automated tests | 753 passed |
 | Planted findings detected | 16 of 16, no false alarms |
 | Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
@@ -56,10 +56,11 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is accuracy per source type.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is the check on GitHub.
 
 ## For the team
 
+- [ ] One teammate who has not read the rules plants the accuracy examples: [accuracy-test.md](accuracy-test.md)
 - [ ] Rewrite the seven core modules marked "Yes" in [prototype/README.md](prototype/README.md). The current code was written by Claude
 - [ ] Make sure every member can explain every part (rule 17)
 - [ ] Disclose the AI tools used (rule 17)
@@ -87,3 +88,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Added container images. The official `postgres:18` image turned out to hold a private key (Debian's placeholder for localhost) |
 | 1 January 2027 | Added compiled programs |
 | 1 January 2027 | Added the relationship graph, with libraries |
+| 1 January 2027 | Prepared the accuracy test. This showed that server blocks without a listed endpoint were missing from the inventory. Fixed |
