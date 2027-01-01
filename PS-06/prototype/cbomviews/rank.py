@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 
 WEIGHTS = {"quantum": .25, "lifetime": .20, "exposure": .15, "criticality": .20, "expiry": .05, "agility": .15}
 HIGH_IMPACT = .59       # true for high criticality, and for medium if partners or the internet can reach it
-WORK_YEARS = {"config": .5, "certificate": 1, "keystore": 1, "code": 2}        # how long a change takes, by where the choice is made
+WORK_YEARS = {"config": .5, "certificate": 1, "keystore": 1, "code": 2, "binary": 2}        # how long a change takes, by where the choice is made
 INDIA = {False: (2030, 2033), True: (2028, 2029)}   # critical infrastructure? -> end of (year for urgent work, year for all work)
 EXPOSURE = {"internet": 1.0, "partner": .7, "internal": .3}
 CRITICALITY = {"high": 1.0, "medium": .6, "low": .2}

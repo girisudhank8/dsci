@@ -11,7 +11,7 @@ Last updated: 1 January 2027
 | Deliverable | Status | What exists, and what is missing |
 |---|---|---|
 | Source code in three languages | Working | Python, Java and Go. Go has only been tried on our own small files, not on a real project |
-| Compiled binaries | Not started | |
+| Compiled binaries | Working | Linux and Windows programs: the crypto libraries they load and the functions they take from them. Matched `readelf` and `objdump` on 13 real programs. That a function is taken does not prove it is called. Crypto code built into a program is only a hint. macOS and .NET programs are gaps |
 | Container images | Working | Reads files written by `docker save`. Lists crypto libraries, certificates, keystores and nginx and SSH settings, each with its layer. Matched Debian's own package list for the official `nginx:1.30` and `postgres:18` images. RPM-based images are a gap, and program code inside images is not read |
 | Configuration files | Partly | nginx and OpenSSH |
 | Infrastructure-as-code files | Working | Kubernetes (ingress-nginx, Traefik, Envoy Gateway, cert-manager) and Terraform (AWS load balancers, keys on AWS, Azure and Google). Tested only on our own files. Helm templates and other load balancers are named as gaps |
@@ -28,7 +28,7 @@ Last updated: 1 January 2027
 | Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 11. Partly: 4. Not started: 2.**
+**Working: 12. Partly: 4. Not started: 1.**
 
 ## Extra features, beyond the problem statement
 
@@ -43,7 +43,7 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 644 passed |
+| Automated tests | 699 passed |
 | Planted findings detected | 16 of 16, no false alarms |
 | Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
@@ -56,7 +56,7 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are compiled programs.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is the relationship graph.
 
 ## For the team
 
@@ -85,3 +85,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Added Kubernetes and Terraform files. Checking the result showed backlog items without a step in the plan; every item now has one |
 | 1 January 2027 | Ran the lab configuration on real nginx. The rule about shared ports is confirmed, and nginx starts with the lists that the plan writes |
 | 1 January 2027 | Added container images. The official `postgres:18` image turned out to hold a private key (Debian's placeholder for localhost) |
+| 1 January 2027 | Added compiled programs |

@@ -26,6 +26,7 @@ from cbomviews.config_nginx import scan_config
 from cbomviews.config_ssh import scan_sshd_config
 from cbomviews.identity import group_name, ssh_identities
 from cbomviews.image import read_image
+from lab.binaries import write_elf
 from lab.images import package, write_image
 from lab.keystores import PASSWORD_ENV, write_jks, write_pkcs12
 from lab.ssh_server import SshServer, find_clients, find_sshd, really_gets
@@ -62,6 +63,8 @@ def check(scan, expected):
         problems += [f"{service} code: expected {sorted(names)}, found {sorted(seen)}"] if seen != set(names) else []
     stores = {k["file"]: [k["format"]] + [[e["alias"], e["kind"], e["key"]] for e in k["entries"]] for k in scan["keystores"]}
     problems += [] if stores == expected["keystores"] else [f"keystores: expected {expected['keystores']}, found {stores}"]
+    programs = {p["file"]: [p["format"], [f"{x['name']} {x['version']}" for x in p["libraries"]], p["assets"], [h["name"] for h in p["hints"]]] for p in scan["programs"]}
+    problems += [] if programs == expected["programs"] else [f"programs: expected {expected['programs']}, found {programs}"]
     print(f"\nPLANTED LAB: {len(planted & found)} of {len(planted)} planted findings found, {len(found - planted)} false alarms")
     return problems
 
@@ -169,6 +172,9 @@ def run():
     write_jks(estate / "apps" / "claims" / "store" / "partners.jks", [(1, "signer", der("claims-signing")), (2, "partner", der("payments"))])
     write_pkcs12(estate / "stores" / "ledger.p12", certs["ledger"], "ledger")
     build_proxy(estate, "X25519MLKEM768:X25519", "3.0.17")
+    (estate / "apps" / "archive" / "bin").mkdir()          # a program without its source: only headers, it cannot run
+    (estate / "apps" / "archive" / "bin" / "stamper").write_bytes(
+        write_elf(["libcrypto.so.1.1", "libc.so.6"], ["EVP_sha1", "RSA_sign", "EVP_DigestInit_ex"], bytes.fromhex("637c777bf26b6fc53001672bfed7ab76")))
     servers, conf = {}, estate / "nginx.conf"
 
     def serve(name, groups):

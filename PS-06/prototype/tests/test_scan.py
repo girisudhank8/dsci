@@ -458,3 +458,57 @@ def test_nginx_text_in_a_configmap_with_a_mounted_certificate(estate, tmp_path):
                                      f"listen {port} ssl; ssl_certificate /run/a.pem; ssl_ecdh_curve X25519;\n" + "      location / { proxy_pass http://pay:5001; }\n    }\n")
     path.write_text(path.read_text().replace('configs = ["nginx.conf"]', 'infrastructure = ["c.yaml"]'))
     assert any("/run/a.pem" in g for g in run_scan(path)["gaps"])
+
+
+@pytest.fixture
+def with_programs(estate, tmp_path):
+    from lab.binaries import write_elf, write_pe
+    path, _ = estate("X25519", "X25519")
+    (tmp_path / "app" / "bin").mkdir()
+    (tmp_path / "app" / "bin" / "stamp").write_bytes(write_elf(["libcrypto.so.1.1"], ["EVP_md5", "RSA_sign"], bytes.fromhex("637c777bf26b6fc53001672bfed7ab76")))
+    (tmp_path / "vendor.exe").write_bytes(write_pe({"libcrypto-3-x64.dll": ["EVP_rc4"]}))
+    path.write_text(path.read_text(encoding="utf-8").replace('name = "pay"', 'name = "pay"\nprograms = ["vendor.exe"]', 1), encoding="utf-8")
+    return path
+
+
+def test_programs_are_found_in_the_source_and_named_by_the_owner(with_programs):
+    s = run_scan(with_programs)
+    assert [(p["file"], p["format"], p["service"]) for p in s["programs"]] == [("vendor.exe", "PE", "pay"), ("app/bin/stamp", "ELF", "pay")]
+    assert s["programs"][1]["libraries"] == [{"name": "OpenSSL", "version": "1.1", "post_quantum": False}]
+    assert s["programs"][1]["functions"] == ["EVP_md5", "RSA_sign"] and [h["name"] for h in s["programs"][1]["hints"]] == ["AES"]
+    md5 = next(a for a in s["assets"] if a["name"] == "MD5 hash")
+    assert {"service": "pay", "view": "binary", "evidence": "imported", "file": "app/bin/stamp", "line": None, "symbol": "EVP_md5"} in md5["occurrences"]
+    assert not any(a["family"] == "AES" for a in s["assets"])
+    assert any("app/bin/stamp" in g and "AES" in g and "not counted" in g for g in s["gaps"])
+
+
+def test_programs_reach_the_backlog_and_the_plan(with_programs):
+    s = run_scan(with_programs)
+    item = next(i for i in s["items"] if i["name"] == "RC4 cipher")
+    assert (item["queue"], item["views"], item["where"], item["missing"]) == ("fix-now", ["binary"], ["vendor.exe"], [])
+    step = next(x for x in s["steps"] if x["key"] == "code|pay|RC4 cipher")
+    assert "RC4" in step["action"] and "the program vendor.exe" in step["action"] and "who builds" in step["note"] and step["where"] == ["vendor.exe"]
+
+
+def test_a_program_in_the_cbom(with_programs):
+    bom = to_cyclonedx(run_scan(with_programs))
+    assert JsonStrictValidator(SchemaVersion.V1_7).validate_str(json.dumps(bom)) is None
+    program = next(c for c in bom["components"] if c["name"] == "app/bin/stamp")
+    linked = {d["ref"]: d["dependsOn"] for d in bom["dependencies"]}
+    assert program["type"] == "application" and {"library:openssl-1.1", "crypto:md5-hash"} <= set(linked[program["bom-ref"]])
+    assert program["bom-ref"] in linked["service:pay"]
+    assert next(c for c in bom["components"] if c["bom-ref"] == "library:openssl-1.1")["evidence"]["occurrences"] == [
+        {"location": "app/bin/stamp", "additionalContext": "linked by this program"}]
+    md5 = next(c for c in bom["components"] if c["name"] == "MD5 hash")
+    assert "binary-analysis" in {m["technique"] for m in md5["evidence"]["identity"][0]["methods"]}
+    assert len({d["ref"] for d in bom["dependencies"]}) == len(bom["dependencies"])
+
+
+def test_a_missing_or_wrong_program_is_explained(estate, tmp_path):
+    path, _ = estate("X25519", "X25519")
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace('name = "pay"', 'name = "pay"\nprograms = ["gone"]', 1), encoding="utf-8")
+    with pytest.raises(EstateError, match="program gone does not exist"):
+        run_scan(path)
+    path.write_text(text.replace('name = "pay"', 'name = "pay"\nprograms = ["app/main.py"]', 1), encoding="utf-8")
+    assert any("app/main.py" in g and "not a compiled program" in g for g in run_scan(path)["gaps"])

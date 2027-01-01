@@ -45,13 +45,12 @@ class Library:
     name: str
     version: str
     file: str                       # the package list or the library file that names it
-    layer: int
+    layer: int | None               # None for a program outside an image
     post_quantum: bool | None       # can it do ML-KEM? None: not known
-
 
     @property
     def label(self):
-        return f"{self.name} {self.version}"
+        return f"{self.name} {self.version}".strip()
 
     @property
     def image(self):

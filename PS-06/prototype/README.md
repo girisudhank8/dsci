@@ -30,6 +30,8 @@ python -m cbomviews diff old/scan.json new/scan.json --fail-on-new
 
 For Kubernetes and Terraform, list the files or folders as `infrastructure = ["deploy"]`. These files do not say at which address a service is reached, so add it under `[addresses]`, as in the lab: `"Ingress/permits" = "127.0.0.1:18454"`. If it is missing, the tool prints the exact name to use.
 
+Compiled programs inside a service's source folder are found automatically. List others under the service as `programs = ["vendor.exe"]`. They are never run.
+
 For a container image, save it with `docker save NAME -o proxy.tar` and list it as `images = ["proxy.tar"]`. Its ports go under `[addresses]` too, as `"proxy.tar:443"`. The image is never started or unpacked.
 
 For SSH, list the file as `ssh_configs = ["sshd_config"]` and the server as `endpoints = ["ssh://127.0.0.1:22"]`. Give the service the same `port`, because nothing else shows which service an SSH server belongs to.
@@ -72,7 +74,7 @@ python -m pytest
 | `steps.py` | The change order, and what has to wait for what | **Yes** (part of the main idea) |
 | `rank.py` | Queues, factors, tiers, reasons | **Yes** (risk model) |
 | `changes.py` | Compares two scans | **Yes** (change tracking) |
-| `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `config_infra.py`, `image.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
+| `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `config_infra.py`, `image.py`, `binary.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
 | `scan.py`, `export.py`, `dashboard.py`, `__main__.py` | Run it, write the CBOM and the page, command line | No |
 
 **This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the seven modules marked "Yes" yourselves before you submit.
@@ -81,11 +83,12 @@ It reuses ideas from the team's earlier Qubit-Guard project: the list of post-qu
 
 ## What it does not do yet
 
-- Reads Python, Java and Go source, nginx and OpenSSH configuration, Kubernetes and Terraform files, TLS and SSH endpoints, PEM certificates, and JKS and PKCS#12 keystores and container images. The PS also asks for binaries.
+- Reads Python, Java and Go source, nginx and OpenSSH configuration, Kubernetes and Terraform files, TLS and SSH endpoints, PEM certificates, JKS and PKCS#12 keystores, container images, and Linux and Windows programs.
 - SSH: source code that opens SSH connections is not read, `Match` blocks are skipped, and a list that only changes the default (`+`, `-`, `^`) is reported as a gap.
 - Python: follows a key only inside one function or at file level. Algorithms passed between functions are listed as unresolved. The Java scanner does follow constants, wrapper methods and constructors across files.
 - Go: follows values inside one package only, and has not been tried on a real project.
 - Kubernetes and Terraform: only values written in the files are used. Helm templates, Terraform modules from elsewhere and values given on the command line become gaps. AWS policies come from [a table](cbomviews/aws-policies.txt) that was read from the AWS manual on 1 January 2027 and has to be refreshed. The lab plays both services with local servers, not with a real cluster or cloud account.
+- Programs: a finding means that the program takes this function from a library. Whether it ever calls it is not known. Tables of constants and algorithm names are listed as gaps and never counted.
 - Images: whether a library can do ML-KEM is judged by its version number, and only for OpenSSL and OpenSSH. Package lists of RPM-based images are not read. The reason given for a refused setting assumes that the running container uses this image.
 - Keystores: types and sizes come from the certificates. Private keys are never unlocked. A PKCS#12 file shows its certificates only with a password, which is read from an environment variable and never stored.
 - Java: does not read BouncyCastle's own classes, SSLContext versions, or ports in Spring YAML files. It ignores the order of statements, so if a variable may hold two algorithms, both are listed.

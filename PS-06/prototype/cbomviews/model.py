@@ -7,8 +7,8 @@ from .identity import Identity, group_name, ssh_name
 @dataclass(frozen=True)
 class Finding:
     """One observation. `view` is where we looked, `evidence` is what kind of proof it is."""
-    view: str                   # code | config | endpoint | certificate | keystore
-    evidence: str               # linked | called | configured | accepted | present
+    view: str                   # code | config | endpoint | certificate | keystore | binary
+    evidence: str               # linked | imported | called | configured | accepted | present
     identity: Identity
     file: str                   # path, or host:port for an endpoint
     line: int | None = None
@@ -59,3 +59,4 @@ class SourceResult:
     findings: list[Finding] = field(default_factory=list)
     listens: list[tuple[int, int]] = field(default_factory=list)    # (port, line)
     gaps: list[str] = field(default_factory=list)
+    programs: list = field(default_factory=list)                    # compiled programs among the source files

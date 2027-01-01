@@ -8,7 +8,7 @@ PRIMITIVE = {"signature": "signature", "encryption": "pke", "hash": "hash", "mac
              "key-derivation": "kdf"}
 FUNCTIONS = {"signature": ["sign", "verify"], "encryption": ["encrypt", "decrypt"], "hash": ["digest"], "mac": ["tag"],
              "cipher": ["encrypt", "decrypt"], "key-exchange": ["keyderive"], "key": ["unknown"], "key-derivation": ["keyderive"]}
-TECHNIQUE = {"code": "source-code-analysis", "endpoint": "dynamic-analysis"}
+TECHNIQUE = {"code": "source-code-analysis", "endpoint": "dynamic-analysis", "binary": "binary-analysis"}
 MODES = {"cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr"}
 PADDING = {"PKCS1v15": "pkcs1v15", "OAEP": "oaep"}
 OID = {"RSA-2048 key": "1.2.840.113549.1.1.1", "SHA-256 hash": "2.16.840.1.101.3.4.2.1", "MD5 hash": "1.2.840.113549.2.5",
@@ -85,11 +85,19 @@ def to_cyclonedx(scan):
                            "properties": [{"name": "cbomviews:image-file", "value": i["file"]}]})
         dependencies.append({"ref": _ref("image", i["file"]), "dependsOn": sorted(
             {_ref("library", f"{x['name']}@{x['version']}") for x in i["libraries"]} | {f"cert:{c['fingerprint'][:16]}" for c in i["certificates"]})})
+    for p in scan.get("programs", []):
+        for x in p["libraries"]:
+            libraries.setdefault((x["name"], x["version"]), []).append({**x, "file": p["file"], "layer": None})
+        components.append({"type": "application", "bom-ref": _ref("program", p["file"]), "name": p["file"], "properties": [
+            {"name": "cbomviews:program-format", "value": p["format"]},
+            *({"name": "cbomviews:hint", "value": f"{h['name']}: {h['why']}"} for h in p["hints"])]})
+        dependencies.append({"ref": _ref("program", p["file"]), "dependsOn": sorted(
+            {_ref("library", f"{x['name']}@{x['version']}") for x in p["libraries"]} | {_ref("crypto", n) for n in p["assets"]} & known)})
     for (name, version), seen in libraries.items():
         components.append({
-            "type": "library", "bom-ref": _ref("library", f"{name}@{version}"), "name": name, "version": version,
+            "type": "library", "bom-ref": _ref("library", f"{name}@{version}"), "name": name, **({"version": version} if version else {}),
             "properties": [{"name": "cbomviews:ml-kem", "value": {True: "yes", False: "no", None: "not known"}[seen[0]["post_quantum"]]}],
-            "evidence": {"occurrences": [{"location": x["file"], "additionalContext": f"image layer {x['layer']}"} for x in seen]}})
+            "evidence": {"occurrences": [{"location": x["file"], "additionalContext": f"image layer {x['layer']}" if x["layer"] else "linked by this program"} for x in seen]}})
     services = []
     for s in scan["services"]:
         ref = _ref("service", s["name"])
@@ -104,7 +112,8 @@ def to_cyclonedx(scan):
         certs = {f"cert:{f[:16]}" for r in scan["routes"] if (r["service"] or f"(unmatched) {r['endpoint']}") == s["name"]
                  for f in r["certificates"]}
         dependencies.append({"ref": ref, "dependsOn": sorted(
-            {_ref("crypto", n) for n in s["assets"]} & known | certs | {_ref("keystore", k["file"]) for k in scan.get("keystores", []) if k["service"] == s["name"]})})
+            {_ref("crypto", n) for n in s["assets"]} & known | certs | {_ref("keystore", k["file"]) for k in scan.get("keystores", []) if k["service"] == s["name"]}
+            | {_ref("program", p["file"]) for p in scan.get("programs", []) if p["service"] == s["name"]})})
     return {"$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json", "bomFormat": "CycloneDX", "specVersion": "1.7",
             "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
             "metadata": {"timestamp": scan["scanned_at"],

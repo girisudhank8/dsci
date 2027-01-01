@@ -231,6 +231,10 @@ def _in_code(items, contradictions, elsewhere, keystores):
         elif "code" in i.views and places:
             yield Step(f"code|{i.key}", "code", f"Replace {_short(i.identity)} in the code of {i.service}. Use {i.replacement}", places,
                        [i.service], closes=[i.key], note=CODE_NOTES.get(i.queue, "Check whether stored data still needs the old one"))
+        elif "binary" in i.views and places:
+            files = [f"the program {p}" for p in places]
+            yield Step(f"code|{i.key}", "code", f"Replace {_short(i.identity)} in {' and '.join(files[:2])}{' and others' * (len(files) > 2)} of {i.service}. Use {i.replacement}",
+                       places, [i.service], closes=[i.key], note="We only have the finished program, so ask who builds it for a new version")
     for c in contradictions:
         if c.type == "dormant":
             yield Step(f"code|{c.key}", "code", f"{c.service}: {c.summary}. Remove the import", [e.removesuffix(" imports it") for e in c.evidence],

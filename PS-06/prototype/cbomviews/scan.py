@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clients as recorded
+from .binary import read_file
 from .certs import Certificate, read_certificate
 from .config_infra import read_infrastructure
 from .config_nginx import scan_config
@@ -55,6 +56,9 @@ def load_estate(path):
         for k in s.get("keystores", []):
             if not (path.parent / k).is_file():
                 raise EstateError(f"service {s['name']}: keystore {k} does not exist")
+        for p in s.get("programs", []):
+            if not (path.parent / p).is_file():
+                raise EstateError(f"service {s['name']}: program {p} does not exist")
         for field, allowed in (("criticality", CRITICALITY), ("exposure", EXPOSURE)):
             if s.get(field) is not None and s[field] not in allowed:
                 raise EstateError(f"service {s['name']}: {field} must be one of {', '.join(allowed)}")
@@ -114,13 +118,21 @@ def load_estate(path):
 
 def run_scan(path):
     estate, root = load_estate(path), Path(path).parent
-    gaps, code, services, facts, info, stores = [], {}, [], {}, {}, []
+    gaps, code, services, facts, info, stores, programs = [], {}, [], {}, {}, [], []
     for s in estate.get("services", []):
-        name, listens = s["name"], []
+        name, listens, compiled = s["name"], [], {}
         if "source" in s:
             source = scan_tree(root / s["source"], root)
             code[name], listens = source.findings, [(p, f"port in {s['source']}, line {n}") for p, n in source.listens]
             gaps += source.gaps
+            compiled = {p.file: p for p in source.programs}
+        for p in s.get("programs", []):
+            if program := read_file(root / p, p):
+                compiled = {p: program} | compiled
+            else:
+                gaps.append(f"service {name}: {p} is not a compiled program that we can read")
+        programs += [(name, p) for p in compiled.values()]
+        gaps += [g for p in compiled.values() for g in p.gaps]
         variable = s.get("keystore_password_env", "")
         if variable and variable not in os.environ:
             gaps.append(f"service {name}: the environment variable {variable} with the keystore password is not set")
@@ -163,6 +175,8 @@ def run_scan(path):
     evidence = {n: list(code.get(n, [])) for n in facts if n in code}
     for name, store in stores:
         evidence.setdefault(name, []).extend(Finding("keystore", "present", i, store.file) for i in store.protection)
+    for name, program in programs:
+        evidence.setdefault(name, []).extend(program.findings)
     places = {}                                     # fingerprint -> every file that holds this certificate
     contradictions, certificates, cert_days, answers = [], {}, {}, {}
     served, seen = [], []                           # per route: certificate fingerprints; the route and its answer
@@ -268,6 +282,9 @@ def run_scan(path):
                                     "fingerprint": e.certificate.fingerprint if e.certificate else None,
                                     "not_after": e.certificate.not_after.isoformat() if e.certificate else None} for e in s.entries]}
                       for name, s in stores],
+        "programs": [{"file": p.file, "format": p.format, "service": name, "functions": [f.symbol for f in p.findings],
+                      "assets": sorted({f.identity.name for f in p.findings}), "hints": p.hints,
+                      "libraries": [{"name": x.name, "version": x.version, "post_quantum": x.post_quantum} for x in p.libraries]} for name, p in programs],
         "images": [{"file": i.file, "service": owners[i.file], "tags": i.tags, "layers": i.layers, "trusted_roots": i.trusted,
                     "libraries": [{"name": x.name, "version": x.version, "file": x.file, "layer": x.layer, "post_quantum": x.post_quantum} for x in i.libraries],
                     "certificates": [{"file": c.file, "layer": i.layer_of(c.file), "fingerprint": c.fingerprint} for c in i.certificates]} for i in images],

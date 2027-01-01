@@ -1,6 +1,7 @@
 """Scan every source file of one service. Each language has its own module."""
 from pathlib import Path
 
+from .binary import read_file
 from .model import SourceResult
 from . import source_go
 from .source_java import scan_files, spring_port
@@ -37,6 +38,8 @@ def scan_tree(folder, base=None):
             total.gaps.append(f"{shown}: Spring settings in YAML are not read, so a port set there is not known")
         elif path.suffix in NOT_READ:
             total.gaps.append(f"{shown}: {path.suffix[1:]} source is not scanned by this prototype")
+        elif program := read_file(path, shown):
+            total.programs.append(program)
     if java:
         add(scan_files(java))       # all files together, because constants and wrappers cross files
     if go:

@@ -235,6 +235,9 @@
       "X25519MLKEM768 key-exchange"
     ]
   },
+  "programs": {
+    "apps/archive/bin/stamper": ["ELF", ["OpenSSL 1.1"], ["RSA PKCS1v15 signature", "SHA-1 hash"], ["AES"]]
+  },
   "keystores": {
     "apps/claims/store/partners.jks": ["JKS", ["signer", "private key", "RSA-3072 key"], ["partner", "trusted certificate", "RSA-2048 key"]],
     "stores/ledger.p12": ["PKCS#12", ["ledger", "private key", "RSA-2048 key"]]

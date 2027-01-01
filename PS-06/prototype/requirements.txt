@@ -3,6 +3,7 @@ cryptography>=42
 tree-sitter>=0.25          # MIT licence, reads Java source
 tree-sitter-java>=0.23     # MIT licence
 tree-sitter-go>=0.25       # MIT licence, reads Go source
+pyelftools>=0.33          # public domain, reads Linux programs
 pyyaml>=6                  # MIT licence, reads Kubernetes files
 
 # needed for the tests only
