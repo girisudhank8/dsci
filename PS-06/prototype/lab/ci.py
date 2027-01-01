@@ -78,6 +78,14 @@ def scan(version, work):
     return str(work / "out" / "scan.json")
 
 
+def _notes(text):
+    """GitHub turns lines in this form into messages on the page."""
+    kinds = {"LOCKED OUT: ": "error title=Client cut off", "opened: ": "error title=New contradiction", "nginx does not accept": "error title=nginx refuses the file",
+             "the scan of": "error title=Scan failed", "Post-quantum connections": "notice title=Result", "This is the first": "notice title=Result"}
+    return "\n".join(f"::{kind}::{line.removeprefix(start) if start.endswith(': ') else line}"
+                     for line in text.splitlines() for start, kind in kinds.items() if line.startswith(start))
+
+
 def main(arguments):
     old, new = map(Path, arguments)
     out = io.StringIO()
@@ -95,6 +103,8 @@ def main(arguments):
     title = "This change is not safe" if code else "No client is cut off"
     text = f"{title}\n\n{out.getvalue().strip()}\n"
     print(text)
+    if os.environ.get("GITHUB_ACTIONS"):        # shown on the run's page, also to visitors who are not signed in
+        print(_notes(out.getvalue()))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write(f"## {text.replace(chr(10), chr(10) + chr(10), 1)}")
