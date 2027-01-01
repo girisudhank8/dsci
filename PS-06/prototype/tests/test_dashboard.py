@@ -191,3 +191,21 @@ def test_a_fallback_that_the_configuration_declares_is_not_counted_as_a_contradi
     html = to_html(scan)
     assert card(html, "contradictions") == 1 and card(html, "fallbacks still open") == 1
     assert html.index("still accepts classical".capitalize()) > html.index("<h2>Fallbacks still open</h2>")
+
+
+def test_the_graph_is_in_the_page_and_safe(scan):
+    import json
+    scan["source_libraries"] = [{"service": "pay", "name": "</script><script>alert(2)</script>", "file": "app.py", "line": 1}]
+    html = to_html(scan)
+    assert "<script>alert(2)" not in html
+    graph = json.loads(re.search(r'<script type="application/json" id="graph-data">(.*?)</script>', html, re.S)[1])
+    assert {"service:pay", "data:card data", "endpoint:127.0.0.1:1", "library:</script><script>alert(2)</script>"} <= {n["id"] for n in graph["nodes"]}
+    options = re.search(r'<select id="focus">(.*?)</select>', html, re.S)[1]
+    assert options.count("<optgroup") == len({n["kind"] for n in graph["nodes"]}) and options.count("<option") == len(graph["nodes"])
+    assert re.search(r'<option value="service:pay" selected>', options)
+
+
+def test_a_scan_with_nothing_in_it_has_no_graph(scan):
+    for name in ("services", "routes", "items", "contradictions", "assets", "certificates", "steps"):
+        scan[name] = []
+    assert 'id="focus"' not in to_html(scan)

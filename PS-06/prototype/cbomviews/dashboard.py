@@ -9,6 +9,7 @@ import json
 from datetime import datetime
 from html import escape
 
+from .graph import KINDS, build
 from .identity import protects
 from .rank import TIER_MEANING
 
@@ -52,6 +53,13 @@ select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var
 .box ul{margin:8px 0;padding-left:18px}.box:target{outline:3px solid var(--pq)}
 .wave{margin:0;padding:0;list-style:none}.wave li{display:grid;grid-template-columns:34px 1fr 190px;gap:2px 14px;padding:10px 14px;border-bottom:1px solid var(--line)}.wave>li:last-child{border:0}
 .wave b{font-family:var(--head);font-size:17px;text-align:right}.wave p{margin:0}details{border-top:1px solid var(--line)}summary{padding:10px 14px;cursor:pointer;color:var(--dim)}h3.when{margin:18px 0 0}
+.graph{position:relative;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:0 30px;padding:14px 16px 18px;min-width:calc(var(--cols)*160px)}
+.graph svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.graph path{fill:none;stroke:var(--line);stroke-width:1.5}.graph path.on{stroke:var(--ink);stroke-width:2.5}
+.graph>div{display:flex;flex-direction:column;justify-content:space-around;gap:8px;position:relative;z-index:1}
+.graph button{font:inherit;font-size:13px;line-height:1.3;color:inherit;text-align:left;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:4px;padding:5px 9px;cursor:pointer;overflow-wrap:anywhere;width:100%}
+.graph button:hover{border-color:var(--ink)}.graph button[aria-current]{background:var(--ink);color:var(--card)}.graph button[aria-current] small{color:inherit}
+.graph button[data-state=pq]{border-left-color:var(--pq)}.graph button[data-state=old]{border-left-color:var(--old)}.graph button[data-state=broken]{border-left-color:var(--bad)}
+.graph small{display:block;color:var(--dim)}#focus-says{font-weight:600;margin:10px 0 0;max-width:none}#focus{max-width:100%}
 @media(max-width:700px){h1{font-size:25px}.box,.wave li{grid-template-columns:1fr}.wave b{text-align:left}main{padding:22px 14px 48px}}
 """
 SCRIPT = """
@@ -59,6 +67,67 @@ document.getElementById("pick").addEventListener("change", e => {
   for (const x of document.querySelectorAll("[data-services]"))
     x.hidden = e.target.value !== "" && !JSON.parse(x.dataset.services).includes(e.target.value);
 });
+"""
+GRAPH_SCRIPT = """
+(() => {
+  const graph = JSON.parse(document.getElementById("graph-data").textContent), pick = document.getElementById("focus");
+  const board = document.getElementById("graph"), svg = board.querySelector("svg"), says = document.getElementById("focus-says");
+  const node = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
+  const columns = [["data"], ["service"], ["program", "image", "keystore"], ["config", "library"], ["endpoint"], ["certificate"], ["algorithm"]];
+  const words = {pq: "post-quantum", old: "quantum-vulnerable", broken: "broken today"};
+  const walk = (start, a, b) => {
+    const seen = new Set([start]), todo = [start];
+    while (todo.length) { const at = todo.pop(); for (const e of graph.edges) if (e[a] === at && !seen.has(e[b])) { seen.add(e[b]); todo.push(e[b]); } }
+    return seen;
+  };
+  let shown = [], box = {};
+  const lines = lit => {
+    const at = board.getBoundingClientRect();
+    svg.replaceChildren();
+    for (const e of [...shown].sort((a, b) => lit.has(a) - lit.has(b))) {
+      const a = box[e.from].getBoundingClientRect(), b = box[e.to].getBoundingClientRect(), path = document.createElementNS(svg.namespaceURI, "path");
+      const x1 = a.right - at.left, y1 = a.top + a.height / 2 - at.top, x2 = b.left - at.left, y2 = b.top + b.height / 2 - at.top, bend = Math.max(22, (x2 - x1) / 2);
+      path.setAttribute("d", x2 > x1 ? `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}` : `M${x1} ${y1}C${x1 + 30} ${y1} ${b.right - at.left + 30} ${y2} ${b.right - at.left} ${y2}`);
+      if (lit.has(e)) path.setAttribute("class", "on");
+      svg.append(path);
+    }
+  };
+  const draw = id => {
+    const up = walk(id, "to", "from"), down = walk(id, "from", "to"), seen = new Set([...up, ...down]);
+    shown = graph.edges.filter(e => up.has(e.from) && up.has(e.to) || down.has(e.from) && down.has(e.to));
+    const further = (from, to) => shown.some(e => e.from === from && e.to !== to && walk(e.to, "from", "to").has(to));
+    shown = shown.filter(e => !further(e.from, e.to));          // a line is left out if a longer way says the same
+    box = {}; board.replaceChildren(svg); pick.value = id;
+    const row = {}, used = columns.map(kinds => graph.nodes.filter(n => seen.has(n.id) && kinds.includes(n.kind))).filter(c => c.length);
+    board.style.setProperty("--cols", used.length);
+    for (const column of used) {
+      const place = n => { const from = shown.filter(e => e.to === n.id && e.from in row).map(e => row[e.from]); return from.length ? from.reduce((a, b) => a + b) / from.length : .5; };
+      const order = column.map(n => [place(n), n]).sort((a, b) => a[0] - b[0]), div = document.createElement("div");
+      order.forEach(([, n], i) => {
+        const button = document.createElement("button"), small = document.createElement("small");
+        row[n.id] = (i + .5) / order.length; button.type = "button"; button.dataset.state = n.state; button.textContent = n.name;
+        small.textContent = [KINDS[n.kind], n.detail || words[n.state]].filter(Boolean).join(", ").replace(/-/g, "\u2011"); button.append(small);
+        if (n.id === id) button.setAttribute("aria-current", "true");
+        const mine = () => lines(new Set(shown.filter(e => e.from === n.id || e.to === n.id)));
+        button.addEventListener("click", () => { draw(n.id); box[n.id].focus(); });
+        for (const on of ["mouseenter", "focus"]) button.addEventListener(on, mine);
+        for (const off of ["mouseleave", "blur"]) button.addEventListener(off, () => lines(new Set()));
+        box[n.id] = button; div.append(button);
+      });
+      board.append(div);
+    }
+    const services = [...up].filter(x => node[x].kind === "service").map(x => node[x].name);
+    says.textContent = node[id].kind === "service" ? `${node[id].name} and everything it relies on` :
+      node[id].kind === "data" ? `${node[id].name}: every service that handles it, and what that service relies on` :
+      services.length ? `${services.length} ${services.length === 1 ? "service relies" : "services rely"} on ${node[id].name}: ${services.sort().join(", ")}` :
+      `No scanned service was matched to ${node[id].name}`;
+    lines(new Set());
+  };
+  pick.addEventListener("change", () => draw(pick.value));
+  document.getElementById("pick").addEventListener("change", e => { if ("service:" + e.target.value in node) draw("service:" + e.target.value); });
+  addEventListener("resize", () => lines(new Set()));
+  draw(pick.value);
+})();
 """
 QUEUES = {"fix-now": "Fix now", "key-exchange": "Key exchange", "signature": "Signatures"}
 DECLARED = {"yes": "The configuration declares it.", "no": "The configuration does not declare it.",
@@ -249,6 +318,24 @@ def _link(r, scan, now):
             f'<td>{"<br>".join(certs) or "none"}</td></tr>')
 
 
+def _graph(scan):
+    graph = build(scan)
+    if not graph["nodes"]:
+        return ""
+    worst = next((c["service"] for c in scan["contradictions"] if c["service"]), None)
+    first = f"service:{worst}" if any(n["id"] == f"service:{worst}" for n in graph["nodes"]) else graph["nodes"][0]["id"]
+    groups = ""
+    for kind, title in KINDS.items():
+        inside = sorted((n for n in graph["nodes"] if n["kind"] == kind), key=lambda n: n["name"].lower())
+        options = "".join(f'<option value="{escape(n["id"])}"{" selected" * (n["id"] == first)}>{escape(n["name"])}</option>' for n in inside)
+        groups += f'<optgroup label="{title}">{options}</optgroup>' if inside else ""
+    data = json.dumps(graph).replace("<", "\\u003c")
+    return ('<p class="dim">Pick anything to see what it relies on, and what relies on it. Point at a box to see which lines are its own.</p>'
+            f'<label>Show <select id="focus">{groups}</select></label>'
+            f'<p id="focus-says" aria-live="polite"></p><div class="wrap"><div class="graph" id="graph"><svg aria-hidden="true"></svg></div></div>'
+            f'<script type="application/json" id="graph-data">{data}</script>')
+
+
 def _asset(a):
     seen = a["occurrences"]
     where = [f'{o["file"]}:{o["line"]}' if o["line"] else o["file"] for o in seen]
@@ -268,6 +355,7 @@ def to_html(scan):
     ]
     listed = lambda still_open: "".join(
         _contradiction(n, c) for n, c in enumerate(scan["contradictions"]) if (c["type"] == "open-fallback") == still_open)
+    graph = _graph(scan)
     options = "".join(f'<option value="{escape(s["name"])}">{escape(s["name"])}</option>' for s in scan["services"])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -290,10 +378,11 @@ def to_html(scan):
 Quantum computers are assumed to arrive between {scan["plan"]["quantum_early"]:g} and {scan["plan"]["quantum_late"]:g}.</p>
 {_table(("Queue", "Tier", "Service", "Algorithm", "Why", "Replace with", "Score"), [_item(i) for i in scan["items"]])}
 <h2>What belongs together</h2>
-{_table(("Service", "Data", "Configuration", "Live endpoint", "Certificate"), [_link(r, scan, now) for r in scan["routes"]])}
+{graph}
+<details><summary>The endpoints as a table</summary>{_table(("Service", "Data", "Configuration", "Live endpoint", "Certificate"), [_link(r, scan, now) for r in scan["routes"]])}</details>
 <h2>Every algorithm found</h2>
 {_table(("Algorithm", "Status", "Services", "Where", "Confidence"), [_asset(a) for a in scan["assets"]])}
 <h2>Not covered</h2>
 <ul>{"".join(f"<li><code>{escape(g)}</code></li>" for g in scan["gaps"]) or "<li>Nothing.</li>"}</ul>
-</main><script>{SCRIPT}</script></body></html>
+</main><script>{SCRIPT}</script>{f"<script>const KINDS = {json.dumps(KINDS)};{GRAPH_SCRIPT}</script>" if graph else ""}</body></html>
 """

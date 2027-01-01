@@ -118,7 +118,7 @@ def load_estate(path):
 
 def run_scan(path):
     estate, root = load_estate(path), Path(path).parent
-    gaps, code, services, facts, info, stores, programs = [], {}, [], {}, {}, [], []
+    gaps, code, services, facts, info, stores, programs, libraries = [], {}, [], {}, {}, [], [], []
     for s in estate.get("services", []):
         name, listens, compiled = s["name"], [], {}
         if "source" in s:
@@ -126,6 +126,10 @@ def run_scan(path):
             code[name], listens = source.findings, [(p, f"port in {s['source']}, line {n}") for p, n in source.listens]
             gaps += source.gaps
             compiled = {p.file: p for p in source.programs}
+            named_by_code = {}
+            for library, file, line in source.libraries:
+                named_by_code.setdefault(library, {"service": name, "name": library, "file": file, "line": line})
+            libraries += named_by_code.values()
         for p in s.get("programs", []):
             if program := read_file(root / p, p):
                 compiled = {p: program} | compiled
@@ -282,6 +286,7 @@ def run_scan(path):
                                     "fingerprint": e.certificate.fingerprint if e.certificate else None,
                                     "not_after": e.certificate.not_after.isoformat() if e.certificate else None} for e in s.entries]}
                       for name, s in stores],
+        "source_libraries": libraries,
         "programs": [{"file": p.file, "format": p.format, "service": name, "functions": [f.symbol for f in p.findings],
                       "assets": sorted({f.identity.name for f in p.findings}), "hints": p.hints,
                       "libraries": [{"name": x.name, "version": x.version, "post_quantum": x.post_quantum} for x in p.libraries]} for name, p in programs],
@@ -336,7 +341,7 @@ def _assets(evidence):
         for f in found:
             merged.setdefault(f.identity, []).append((service, f))
     return [{"name": i.name, "family": i.family, "params": i.params, "scheme": i.scheme, "function": i.function,
-             "resolved": i.resolved, "quantum_vulnerable": i.quantum_vulnerable, "post_quantum": i.post_quantum,
+             "resolved": i.resolved, "broken": i.classically_broken, "quantum_vulnerable": i.quantum_vulnerable, "post_quantum": i.post_quantum,
              "confidence": confidence([f for _, f in seen]),
              "occurrences": [{"service": s, "view": f.view, "evidence": f.evidence, "file": f.file, "line": f.line,
                               "symbol": f.symbol} for s, f in seen]}

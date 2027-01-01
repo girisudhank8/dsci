@@ -15,8 +15,8 @@ Item 1 was approved separately and is finished. Items 2 to 12 were approved on 1
 | 5 | **Infrastructure files (done)**: Terraform and Kubernetes | TLS settings in them are compared with the live endpoint | None |
 | 6 | **Container images (done)** | Certificates, configuration and crypto libraries are found inside an image, by layer | C |
 | 7 | **Real nginx (done: `python -m lab.real_nginx`)** in place of the test servers | The rule about shared ports is confirmed on real nginx, or corrected | C |
-| 8 | **(Done) Binaries** for Linux and Windows | Linked crypto libraries and imported functions are found. Constants count only as weak evidence | D |
-| 9 | **Relationship graph**: add library to application, and a graph view | The graph is in the CBOM and on the dashboard | None |
+| 8 | **Binaries (done)** for Linux and Windows | Linked crypto libraries and imported functions are found. Constants count only as weak evidence | D |
+| 9 | **Relationship graph (done)**: add library to application, and a graph view | The graph is in the CBOM and on the dashboard | None |
 | 10 | **Accuracy per source type** | Precision and recall are reported on a lab planted by a teammate. I can prepare everything except the planting | None |
 | 11 | **CI/CD** on GitHub | A GitHub Actions run fails when a change locks a client out | None |
 | 12 | **Abstract, screenshots and dashboard** updated to match | Every number in the abstract comes from the latest run | None |

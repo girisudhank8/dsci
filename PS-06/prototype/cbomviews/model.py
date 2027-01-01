@@ -59,4 +59,5 @@ class SourceResult:
     findings: list[Finding] = field(default_factory=list)
     listens: list[tuple[int, int]] = field(default_factory=list)    # (port, line)
     gaps: list[str] = field(default_factory=list)
+    libraries: list = field(default_factory=list)                   # (library, file, line) named by an import
     programs: list = field(default_factory=list)                    # compiled programs among the source files

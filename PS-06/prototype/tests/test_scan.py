@@ -54,8 +54,8 @@ def test_cbom_is_schema_valid_and_carries_evidence(estate, tmp_path):
     assert bom["specVersion"] == "1.7"
     for c in bom["components"]:
         assert c["evidence"]["occurrences"], c["name"]
-        assert 0 < c["evidence"]["identity"][0]["confidence"] <= 1
-    kinds = {c["cryptoProperties"]["assetType"] for c in bom["components"]}
+        assert c["type"] == "library" or 0 < c["evidence"]["identity"][0]["confidence"] <= 1
+    kinds = {c["cryptoProperties"]["assetType"] for c in bom["components"] if "cryptoProperties" in c}
     assert {"algorithm", "certificate"} <= kinds
     refs = {c["bom-ref"] for c in bom["components"]} | {s["bom-ref"] for s in bom["services"]}
     assert all(d["ref"] in refs and set(d.get("dependsOn", [])) <= refs for d in bom["dependencies"])
@@ -512,3 +512,19 @@ def test_a_missing_or_wrong_program_is_explained(estate, tmp_path):
         run_scan(path)
     path.write_text(text.replace('name = "pay"', 'name = "pay"\nprograms = ["app/main.py"]', 1), encoding="utf-8")
     assert any("app/main.py" in g and "not a compiled program" in g for g in run_scan(path)["gaps"])
+
+
+def test_source_libraries_and_ssh_addresses_in_the_cbom(estate):
+    s = run_scan(estate("X25519", "X25519")[0])
+    assert s["source_libraries"] == [{"service": "pay", "name": "Python standard library", "file": "app/main.py", "line": 1}]
+    bom = to_cyclonedx(s)
+    library = next(c for c in bom["components"] if c["type"] == "library")
+    assert library["evidence"]["occurrences"] == [{"location": "app/main.py", "line": 1, "additionalContext": "imported by this source file"}]
+    assert library["bom-ref"] in {d["ref"]: d["dependsOn"] for d in bom["dependencies"]}["service:pay"]
+    s["images"] = [{"file": "p.tar", "service": None, "tags": [], "libraries": [], "certificates": []}]
+    linked = lambda: {d["ref"]: d["dependsOn"] for d in to_cyclonedx(s)["dependencies"]}["service:pay"]
+    assert "image:p.tar" not in linked()
+    s["routes"][0]["config"] = "p.tar!/etc/nginx/nginx.conf:3"
+    assert "image:p.tar" in linked()
+    s["routes"][0]["protocol"] = "SSH"
+    assert to_cyclonedx(s)["services"][0]["endpoints"] == [f"ssh://{s['routes'][0]['endpoint']}"]

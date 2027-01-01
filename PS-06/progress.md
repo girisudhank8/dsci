@@ -20,7 +20,7 @@ Last updated: 1 January 2027
 | Certificates | Partly | PEM files only |
 | Keystores | Working | JKS and PKCS#12, checked on files made by Java's `keytool`. Private keys are never unlocked. Files locked with old methods (RC2, 3DES) are named but not opened |
 | Normalisation | Working | Keeps file, line and a confidence score. In Python, algorithms passed between functions stay unresolved |
-| Relationship graph | Partly | Links service, data class, configuration, endpoint, certificate and algorithm. Links from library to application are missing, and there is no graph view |
+| Relationship graph | Working | Links data class, service, program, image, keystore, configuration, library, endpoint, certificate and algorithm. The dashboard draws it: pick a library or key to see which services rely on it. For libraries named in source code the version is not known |
 | Risk ranking | Working | Six factors, editable weights, FIPS 203, 204 and 205 replacements, and a reason code for every rank |
 | Change tracking | Partly | The `diff` command can fail a build. It has not been set up in a real CI/CD pipeline |
 | CycloneDX 1.7 CBOM | Working | Passes schema validation |
@@ -28,7 +28,7 @@ Last updated: 1 January 2027
 | Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 12. Partly: 4. Not started: 1.**
+**Working: 13. Partly: 3. Not started: 1.**
 
 ## Extra features, beyond the problem statement
 
@@ -43,7 +43,7 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 699 passed |
+| Automated tests | 723 passed |
 | Planted findings detected | 16 of 16, no false alarms |
 | Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
@@ -56,7 +56,7 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is the relationship graph.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is accuracy per source type.
 
 ## For the team
 
@@ -86,3 +86,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Ran the lab configuration on real nginx. The rule about shared ports is confirmed, and nginx starts with the lists that the plan writes |
 | 1 January 2027 | Added container images. The official `postgres:18` image turned out to hold a private key (Debian's placeholder for localhost) |
 | 1 January 2027 | Added compiled programs |
+| 1 January 2027 | Added the relationship graph, with libraries |

@@ -93,12 +93,18 @@ def to_cyclonedx(scan):
             *({"name": "cbomviews:hint", "value": f"{h['name']}: {h['why']}"} for h in p["hints"])]})
         dependencies.append({"ref": _ref("program", p["file"]), "dependsOn": sorted(
             {_ref("library", f"{x['name']}@{x['version']}") for x in p["libraries"]} | {_ref("crypto", n) for n in p["assets"]} & known)})
+    used = {}
+    for x in scan.get("source_libraries", []):
+        libraries.setdefault((x["name"], ""), []).append({**x, "post_quantum": None})
+        used.setdefault(x["service"], set()).add(_ref("library", f"{x['name']}@"))
     for (name, version), seen in libraries.items():
         components.append({
             "type": "library", "bom-ref": _ref("library", f"{name}@{version}"), "name": name, **({"version": version} if version else {}),
             "properties": [{"name": "cbomviews:ml-kem", "value": {True: "yes", False: "no", None: "not known"}[seen[0]["post_quantum"]]}],
-            "evidence": {"occurrences": [{"location": x["file"], "additionalContext": f"image layer {x['layer']}" if x["layer"] else "linked by this program"} for x in seen]}})
-    services = []
+            "evidence": {"occurrences": [{"location": x["file"], **({"line": x["line"]} if "line" in x else {}), "additionalContext":
+                                          "imported by this source file" if "line" in x else f"image layer {x['layer']}" if x["layer"] else "linked by this program"} for x in seen]}})
+    services, protocols = [], {r["endpoint"]: r.get("protocol") for r in scan["routes"]}
+    images = {(r["service"], i["file"]) for r in scan["routes"] for i in scan.get("images", []) if (r["config"] or "").startswith(i["file"] + "!/")}
     for s in scan["services"]:
         ref = _ref("service", s["name"])
         notes = [{"name": f"cbomviews:contradiction:{c['type']}", "value": f"{c['summary']} [{c['endpoint'] or 'code'}]"}
@@ -106,14 +112,16 @@ def to_cyclonedx(scan):
         notes += [{"name": f"cbomviews:backlog:tier-{i['tier']}", "value": f"{i['name']}: {'; '.join(i['reasons'])}"}
                   for i in scan["items"] if i["service"] == s["name"]]
         services.append({"bom-ref": ref, "name": s["name"],
-                         **({"endpoints": [f"https://{e}" for e in s["endpoints"]]} if s["endpoints"] else {}),
+                         **({"endpoints": [f"{'ssh' if protocols.get(e) == 'SSH' else 'https'}://{e}" for e in s["endpoints"]]} if s["endpoints"] else {}),
                          **({"data": [{"flow": "unknown", "classification": s["data_class"]}]} if s["data_class"] else {}),
                          **({"properties": notes} if notes else {})})
         certs = {f"cert:{f[:16]}" for r in scan["routes"] if (r["service"] or f"(unmatched) {r['endpoint']}") == s["name"]
                  for f in r["certificates"]}
         dependencies.append({"ref": ref, "dependsOn": sorted(
             {_ref("crypto", n) for n in s["assets"]} & known | certs | {_ref("keystore", k["file"]) for k in scan.get("keystores", []) if k["service"] == s["name"]}
-            | {_ref("program", p["file"]) for p in scan.get("programs", []) if p["service"] == s["name"]})})
+            | {_ref("program", p["file"]) for p in scan.get("programs", []) if p["service"] == s["name"]}
+            | {_ref("image", i["file"]) for i in scan.get("images", []) if i["service"] == s["name"] or (s["name"], i["file"]) in images}
+            | used.get(s["name"], set()))})
     return {"$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json", "bomFormat": "CycloneDX", "specVersion": "1.7",
             "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
             "metadata": {"timestamp": scan["scanned_at"],
