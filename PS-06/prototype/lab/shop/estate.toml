@@ -1,0 +1,13 @@
+configs = ["nginx.conf"]
+endpoints = ["127.0.0.1:18481"]
+clients = ["../clients/chrome-159.hello", "../clients/node-22.hello", "../clients/openssl-3.5.hello", "../clients/java-26.hello",
+           "../clients/python-3.11.hello", "../clients/windows-curl.hello"]
+
+[[services]]
+name = "shop"
+source = "app"
+data_class = "customer orders"
+shelf_life_years = 7
+trust_years = 2
+criticality = "medium"
+exposure = "internet"

@@ -1,0 +1,45 @@
+# Runs on every push. "deployment" fails if the new configuration cuts off a recorded client.
+name: Crypto check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    container: python:3.13-trixie        # has OpenSSL 3.5, which the lab servers need for ML-KEM
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: PS-06/prototype
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -y -qq openssh-server > /dev/null
+      - run: pip install -q -r requirements.txt
+      - run: python -m pytest -q
+
+  deployment:
+    runs-on: ubuntu-latest
+    container: python:3.13-trixie
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: apt-get update -qq && apt-get install -y -qq nginx > /dev/null
+      - name: Get the version to compare with, and the tool from main
+        run: |
+          git config --global --add safe.directory '*'
+          if [ "$GITHUB_REF" = refs/heads/main ]; then old=HEAD~1; else old=$(git merge-base origin/main HEAD); fi
+          git worktree add -q --detach ../old "$old"
+          # The tool comes from main, so that a change cannot switch off its own check.
+          git worktree add -q --detach ../tool origin/main
+          pip install -q -r ../tool/PS-06/prototype/requirements.txt
+      - name: Would this change cut anybody off?
+        run: |
+          new="$PWD/PS-06/prototype/lab/shop"
+          old="$(realpath ../old)/PS-06/prototype/lab/shop"
+          cd ../tool/PS-06/prototype
+          python -m lab.ci "$old" "$new"
