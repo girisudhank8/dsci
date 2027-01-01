@@ -16,6 +16,8 @@ python -m lab.run
 
 This starts small TLS and SSH servers on your own machine, scans 21 planted services (15 in Python, one in Java, one in Go, four SSH servers) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. Real SSH clients then confirm what the tool says they get. It takes under a minute.
 
+With Docker running, `python -m lab.real_nginx` checks our rules on real nginx (image `nginx:1.30`). The tool reads from the file what each of 28 sites will accept, then asks the server. It also confirms a [published measurement](https://arxiv.org/abs/2609.07849): when sites share a port, the default site decides the group list for all of them. Then the tool's plan is written into the file, and nginx has to start with it. This takes about 45 seconds.
+
 To scan something else, write an `estate.toml` like [lab/estate.toml](lab/estate.toml):
 
 ```powershell
@@ -87,7 +89,7 @@ It reuses ideas from the team's earlier Qubit-Guard project: the list of post-qu
 - Images: whether a library can do ML-KEM is judged by its version number, and only for OpenSSL and OpenSSH. Package lists of RPM-based images are not read. The reason given for a refused setting assumes that the running container uses this image.
 - Keystores: types and sizes come from the certificates. Private keys are never unlocked. A PKCS#12 file shows its certificates only with a password, which is read from an environment variable and never stored.
 - Java: does not read BouncyCastle's own classes, SSLContext versions, or ports in Spring YAML files. It ignores the order of statements, so if a variable may hold two algorithms, both are listed.
-- The lab uses OpenSSL test servers in place of real nginx. That nginx takes the group list from the default server comes from a [published measurement](https://arxiv.org/abs/2609.07849), and we have not repeated it.
+- The main lab uses OpenSSL test servers in place of nginx. Real nginx 1.30 was checked separately, and only that one version: `python -m lab.real_nginx`.
 - What clients get is known only for the clients that were recorded. The eight in the lab come from one Windows computer.
 - The change order knows endpoints, clients, certificates and issuers. It does not know which application calls which other application.
 - The lab, the expected answers and the rules have the same author, so a perfect score shows consistency, not accuracy.

@@ -102,8 +102,8 @@ def on_route(route, code, result):
     """Compare code, configuration and live endpoint for one route.
 
     nginx picks the groups in the default server, before it knows which site the client wants
-    (measured in arXiv 2609.07849; the nginx manual does not say so). Protocol versions do
-    follow the site, with OpenSSL 1.1.1 or later."""
+    (measured in arXiv 2609.07849 and by lab/real_nginx.py on nginx 1.30; the nginx manual does
+    not say so). Protocol versions do follow the site, with OpenSSL 1.1.1 or later."""
     server, found = route.server, []
     deciding = route.governor or server
     words = words_for(deciding, result.protocol)

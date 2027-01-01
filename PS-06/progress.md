@@ -15,7 +15,7 @@ Last updated: 1 January 2027
 | Container images | Working | Reads files written by `docker save`. Lists crypto libraries, certificates, keystores and nginx and SSH settings, each with its layer. Matched Debian's own package list for the official `nginx:1.30` and `postgres:18` images. RPM-based images are a gap, and program code inside images is not read |
 | Configuration files | Partly | nginx and OpenSSH |
 | Infrastructure-as-code files | Working | Kubernetes (ingress-nginx, Traefik, Envoy Gateway, cert-manager) and Terraform (AWS load balancers, keys on AWS, Azure and Google). Tested only on our own files. Helm templates and other load balancers are named as gaps |
-| Live TLS endpoints | Working | Tested on local OpenSSL servers, not on real nginx |
+| Live TLS endpoints | Working | Tested on local OpenSSL servers and on real nginx 1.30 in Docker |
 | Live SSH endpoints | Working | Tested on real OpenSSH 10.2 servers. Real clients confirmed every prediction. Source code that uses SSH is not read |
 | Certificates | Partly | PEM files only |
 | Keystores | Working | JKS and PKCS#12, checked on files made by Java's `keytool`. Private keys are never unlocked. Files locked with old methods (RC2, 3DES) are named but not opened |
@@ -48,13 +48,15 @@ Last updated: 1 January 2027
 | Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
 | Clients cut off by those first steps | 0 |
+| Real nginx 1.30: sites that accept exactly what the tool read from the file | 28 of 28 |
+| Real nginx 1.30 after the plan: post-quantum connections | 21, then 42, of 84. No client cut off |
 | Calls found in 9 real Python packages, compared with CBOMkit | 42 of 56, CBOMkit 27 of 56, neither with a wrong report |
 
 One author made the lab, the answers and the rules. This shows that the idea works. It is not an accuracy result.
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is real nginx in place of the test servers.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are compiled programs.
 
 ## For the team
 
@@ -81,4 +83,5 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Compared with CBOMkit on the lab and on 23 real packages. It showed gaps in our Python scanner, now fixed |
 | 1 January 2027 | Added Go and keystores |
 | 1 January 2027 | Added Kubernetes and Terraform files. Checking the result showed backlog items without a step in the plan; every item now has one |
+| 1 January 2027 | Ran the lab configuration on real nginx. The rule about shared ports is confirmed, and nginx starts with the lists that the plan writes |
 | 1 January 2027 | Added container images. The official `postgres:18` image turned out to hold a private key (Debian's placeholder for localhost) |
