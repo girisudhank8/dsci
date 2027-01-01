@@ -19,6 +19,7 @@ One file, `estate.toml`, written by the owner. It lists where the source, config
 | Compare | `contradictions` | Typed mismatches, each citing the evidence on both sides |
 | Rank | `rank` | Two queues and a fix-now lane, tiers set by dates and importance, reason codes. Rule and evidence: [risk-model.md](../risk-model.md) |
 | Order | `steps` | Allow post-quantum beside the old choice, update the clients that lag, then close the old choice. Issuer and clients before certificates |
+| Relate | `graph` | What relies on what, from data class to algorithm |
 | Export | `export`, `dashboard` | CycloneDX 1.7 and one HTML page |
 | Track | `changes` | Compares two scans, ignoring line shifts. Reports clients that were locked out |
 
@@ -34,7 +35,7 @@ One file, `estate.toml`, written by the owner. It lists where the source, config
 
 `open-fallback` is listed separately. The configuration admits the classical option, so nothing disagrees. It is a normal stage of a safe migration, and unfinished until it is closed.
 
-**The setting that decides.** If several nginx sites share a port, the default server's group list applies to all of them. The tool names that line, and marks the other lists as having no effect. The nginx manual does not say this; it was measured in [arXiv 2609.07849](https://arxiv.org/abs/2609.07849).
+**The setting that decides.** If several nginx sites share a port, the default server's group list applies to all of them. The tool names that line, and marks the other lists as having no effect. The nginx manual does not say this; it was measured in [arXiv 2609.07849](https://arxiv.org/abs/2609.07849), and we confirmed it on nginx 1.30.
 
 **SSH uses the same rules.** The server sends its full list first, so one connection is enough. The client's order decides (RFC 4253, 7.1), so what a client gets is calculated from the two lists. `mlkem768x25519-sha256` in SSH and `X25519MLKEM768` in TLS become one identity. `sntrup761x25519` protects connections too, but is not a NIST standard, so the plan still asks for ML-KEM. Host keys follow the same safe order: add `ssh-mldsa44-ed25519` (OpenSSH 10.6 or later) beside the old key, update the clients, then remove the old key. The lab has OpenSSH 10.2, so this part is tested with made-up servers only.
 
@@ -44,7 +45,7 @@ One file, `estate.toml`, written by the owner. It lists where the source, config
 - **Gaps are printed.** Anything not read, not resolved or not linked is listed.
 - **Refused is not "lost".** A client that is already refused has no access to lose, so nothing waits for it.
 - **Lab only.** Endpoints must be literal IP addresses. Loopback is allowed, private ranges only if listed, public addresses never.
-- **No private keys.** Key files are recorded by path and never opened.
+- **No private keys.** Key files are recorded by path. Inside an image or a shared file, a key is noticed, dropped at once and never stored.
 
 ## Approaches considered
 

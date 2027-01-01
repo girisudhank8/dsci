@@ -34,7 +34,7 @@ select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var
 :focus-visible{outline:3px solid var(--pq);outline-offset:2px}[hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .path{table-layout:fixed;width:1190px}.path th{vertical-align:bottom}.path th:nth-child(1){width:150px}.path .at{width:var(--w)}.path .gets{width:256px}
-.path td{position:relative;padding-top:14px;padding-bottom:12px;height:78px}.path td:first-child{font-weight:600;overflow-wrap:anywhere}.path small{display:block;font-size:13px;line-height:1.35;color:var(--dim)}
+.path td{position:relative;padding-top:14px;padding-bottom:12px;height:78px}.path td:first-child{font-weight:600;overflow-wrap:anywhere}.path small{display:block;overflow-wrap:anywhere;font-size:13px;line-height:1.35;color:var(--dim)}
 .path b{display:block;font-size:14px;font-weight:600;line-height:1.35;margin-top:6px}
 .path :is([data-state=unset],[data-state=unread]) b{font-weight:400;color:var(--dim)}
 .mark{display:block;position:relative;z-index:1;width:18px;height:18px;border-radius:50%;background:var(--card)}

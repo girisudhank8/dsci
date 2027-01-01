@@ -135,7 +135,7 @@ The paper also helps the case. It reports that a one-word change in an nginx set
 ## Weak points that remain
 
 - **Novelty is narrow.** Each ingredient exists somewhere. The defensible claim is comparing source code, configuration and live endpoints with each other, with measured accuracy.
-- **Only a first prototype exists.** It matches Python and Java code and nginx configuration to live TLS endpoints by itself, and found all 8 planted contradictions in an eleven-service lab with no false alarms. The rules, the lab and the answers have the same author, so this shows the idea works and is not an accuracy result. See [prototype](prototype/README.md).
+- **Only a prototype exists.** It found all 16 planted contradictions in a 21-service lab with no false alarms. The rules, the lab and the answers have the same author, so this shows the idea works and is not an accuracy result. See [prototype](prototype/README.md).
 - **Patentability is uncertain.** Indian law excludes software as such, and US patent 12695783 describes detecting downgrades from quantum-safe connections. Get a proper search done before claiming anything.
 - **The ranking and question results are simulations** on random data, not measurements of a real organisation.
 - **The binary test used one machine.** Repeat it on container images.
@@ -155,9 +155,17 @@ The paper also helps the case. It reports that a one-word change in an nginx set
 - **SSH showed a flaw in our plan.** If a file is stricter than the running server, a restart cuts old clients off. The plan used to say "restart". Now it first widens the file, for TLS as well.
 - **Check claims against the source, not the installed version.** I first wrote that SSH has no post-quantum host keys, because OpenSSH 10.2 has none. The [release notes](https://www.openssh.com/releasenotes.html) show `ssh-mldsa44-ed25519` enabled from 10.6. The plan now adds the new host key beside the old one, then updates clients, then removes the old one.
 
+## Round six: every source the PS names (1 January 2027)
+
+- **The comparison with CBOMkit improved our tool.** On nine real packages it showed gaps in our Python scanner. The score before the repair is the one we report.
+- **The order of two steps mattered.** With an unknown group in the list, real nginx and real `sshd` do not start. The plan now updates an old library before it touches the setting.
+- **A published rule is confirmed.** On real nginx, the default site decides the group list for every site on its port.
+- **Two faults came from checking, not from tests.** Some backlog items had no step in the plan, and server blocks without a listed endpoint were missing from the inventory. Both are fixed.
+- **Accuracy is still unmeasured.** The scoring is ready, and the examples must come from a teammate.
+
 ## Questions the jury may ask
 
-1. *How is this different from CBOMkit?* It finds assets and links them. It does not document live endpoint checks, risk ranking or scan comparison.
+1. *How is this different from CBOMkit?* It finds assets and links them. It does not document live endpoint checks, risk ranking or scan comparison. We ran both tools: [comparison.md](comparison.md).
 2. *Why should we trust your contradictions?* Each one cites the two pieces of evidence that disagree.
 3. *What if your detectors miss something?* We report which areas were not scanned, and treat silence as unknown.
 4. *Why two queues?* Secrets can be recorded today and decrypted later. Signatures can only be forged once a capable quantum computer exists, so the urgent ones are those that must stay trusted for many years.

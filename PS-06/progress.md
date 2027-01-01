@@ -22,13 +22,13 @@ Last updated: 1 January 2027
 | Normalisation | Working | Keeps file, line and a confidence score. In Python, algorithms passed between functions stay unresolved |
 | Relationship graph | Working | Links data class, service, program, image, keystore, configuration, library, endpoint, certificate and algorithm. The dashboard draws it: pick a library or key to see which services rely on it. For libraries named in source code the version is not known |
 | Risk ranking | Working | Six factors, editable weights, FIPS 203, 204 and 205 replacements, and a reason code for every rank |
-| Change tracking | Partly | The `diff` command can fail a build. It has not been set up in a real CI/CD pipeline |
+| Change tracking | Working | Every push is checked on GitHub with real nginx. A [safe change](https://github.com/girisudhank8/dsci/actions/runs/53167280036) passed, and a [demo that cuts off three clients](https://github.com/girisudhank8/dsci/actions/runs/53167506481) was refused |
 | CycloneDX 1.7 CBOM | Working | Passes schema validation |
 | CLI and dashboard | Working | |
 | Precision and recall per source type | Partly | The scoring is ready, with sealed answers and confidence intervals. **A teammate has to plant the examples:** [accuracy-test.md](accuracy-test.md) |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 13. Partly: 4. Not started: 0.**
+**Working: 14. Partly: 3. Not started: 0.**
 
 ## Extra features, beyond the problem statement
 
@@ -43,7 +43,7 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 753 passed |
+| Automated tests | 760 passed |
 | Planted findings detected | 16 of 16, no false alarms |
 | Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
@@ -56,12 +56,12 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is the check on GitHub.
+Everything in [todo.md](todo.md) is finished except planting the accuracy examples, which a teammate has to do. After that come the points below.
 
 ## For the team
 
 - [ ] One teammate who has not read the rules plants the accuracy examples: [accuracy-test.md](accuracy-test.md)
-- [ ] Rewrite the seven core modules marked "Yes" in [prototype/README.md](prototype/README.md). The current code was written by Claude
+- [ ] Rewrite the eight core modules marked "Yes" in [prototype/README.md](prototype/README.md). The current code was written by Claude
 - [ ] Make sure every member can explain every part (rule 17)
 - [ ] Disclose the AI tools used (rule 17)
 - [ ] Find the Stage 1 deadline on the portal. Registration closes on 15 January 2027
@@ -89,3 +89,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Added compiled programs |
 | 1 January 2027 | Added the relationship graph, with libraries |
 | 1 January 2027 | Prepared the accuracy test. This showed that server blocks without a listed endpoint were missing from the inventory. Fixed |
+| 1 January 2027 | Set up the check on GitHub, and updated the abstract, the screenshots and the other documents |

@@ -20,18 +20,18 @@ Each part exists somewhere. What we did not find is the chain.
 | [Survey, December 2026](https://arxiv.org/abs/2612.11211) | Lists comparing sources and dependency-aware order as open problems | A working tool |
 | [cbom-scanner](https://github.com/PQBlocks/cbom-scanner), [cryptosweep](https://github.com/maximilliangrand/cryptosweep), [AC-Scanner](https://github.com/qubitac/AC-Scanner), [CBOMkit](https://github.com/cbomkit/cbomkit) | Inventories | Comparing the sources with each other |
 
-These were read from their public pages, and none of them was run. ShorSight's own page on sources and the `pqgate` code could not be read.
+These were read from their public pages. Only CBOMkit was run, for [comparison.md](comparison.md). ShorSight's own page on sources and the `pqgate` code could not be read.
 
 ## Do not claim
 
 - That replaying real client messages is new. testssl.sh has done it for years.
 - That testing a change against several clients is new. The "Nothing Breaks" paper does it.
-- That we found the nginx default-server problem. Credit the paper.
+- That we found the nginx default-server problem. Credit the paper. We only confirmed it on nginx 1.30.
 - That we cover more than others. ShorSight covers more languages, files and protocols.
 
 ## Three examples that show the difference
 
-All three are planted in our lab, on local test servers. The same rules also run on real OpenSSH servers.
+All three are planted in our lab, on local test servers. The same rules also hold on real nginx 1.30 and real OpenSSH servers.
 
 1. **`grievance`: the endpoint accepts post-quantum, yet none of the six recorded TLS clients gets it.** The server prefers the classical group. A scan that only lists accepted groups would call this service ready.
 2. **`pension`: its own configuration line is right, and has no effect.** Another site on the same port decides. The fix belongs on a different line from the one everybody would look at.

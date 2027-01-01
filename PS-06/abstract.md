@@ -1,7 +1,7 @@
 # When code, configuration and endpoint disagree
 
 **A contradiction-aware CBOM for post-quantum migration**
-CSIC 2.0, PS-06 (Cryptography). Updated on 1 January 2027 after a new search and a working prototype. The reasoning is in [review-log.md](review-log.md), and the comparison with other tools is in [novelty.md](novelty.md).
+CSIC 2.0, PS-06 (Cryptography). Updated on 1 January 2027 after a working prototype. The reasoning is in [review-log.md](review-log.md), and the comparison with other tools is in [novelty.md](novelty.md).
 
 ## Abstract
 
@@ -19,9 +19,9 @@ Most CBOM tools list cryptography from each source without checking whether the 
 
 ## Current prototype
 
-A working prototype runs on a lab of 18 small services with planted faults: 14 behind TLS and 4 behind SSH. Local test servers stand in for nginx. The SSH servers are real OpenSSH.
+A working prototype runs on a lab of 21 small services with planted faults: 17 behind TLS and 4 behind SSH. The TLS servers are local OpenSSL servers, and the nginx rules were checked separately on real nginx 1.30. The SSH servers are real OpenSSH.
 
-![Dashboard before any change, five of the 18 services](screenshots/1-before-five-services.png)
+![Dashboard before any change, five of the 21 services](screenshots/1-before-five-services.png)
 
 *Current prototype. Each line runs from code to client and breaks where post-quantum gets lost.*
 
@@ -33,21 +33,31 @@ A working prototype runs on a lab of 18 small services with planted faults: 14 b
 
 *The same rules work for SSH. On `bastion`, someone tightened the file and never restarted the server.*
 
+![What the service licences relies on](screenshots/6-graph.png)
+
+*One service and everything it relies on. Its proxy image holds OpenSSL 3.0.17, which cannot do ML-KEM, so the plan updates the library before the setting.*
+
 | Measured in the lab on 1 January 2027 | Result |
 |---|---|
-| Planted findings detected | 14 of 14, with no false alarms |
-| Post-quantum connections, before and after the first steps of the plan | 14, then 43, of 86 pairs of client and service |
+| Planted findings detected | 16 of 16, with no false alarms |
+| Post-quantum connections, before and after the first steps of the plan | 14, then 52, of 104 pairs of client and service |
 | Predictions for SSH that real SSH clients confirmed | 8 of 8 before the changes, and 8 of 8 after |
 | Clients cut off by those first steps | 0 |
+| Real nginx 1.30: sites that accept exactly what the tool read from the file | 28 of 28 |
+| Calls found in nine real Python packages, compared with CBOMkit | 42 of 56, CBOMkit 27 of 56, neither with a wrong report |
 | Clients cut off by the obvious repair of one service | 3 of 6, and the CI step fails |
 
 Only the first steps, which add post-quantum beside the old choice, were rehearsed. Updating clients and closing the old choice were not. The rules, the lab and the expected answers also have the same author, so this shows that the idea works. It is **not an accuracy result**.
 
-Working today: Python and Java source, nginx and OpenSSH configuration, live TLS and SSH endpoints, eight recorded clients, certificates, CycloneDX 1.7, risk tiers, change order, CI step and dashboard. Not built yet: a third language, binaries, containers, infrastructure files, keystores and the comparison with the PQCA baseline.
+We judged the CBOMkit comparison ourselves, for Python only ([comparison.md](comparison.md)).
+
+Working today: Python, Java and Go source; Linux and Windows programs; container images; nginx and OpenSSH configuration; Kubernetes and Terraform files; live TLS and SSH endpoints; eight recorded clients; certificates and keystores; CycloneDX 1.7; risk tiers, change order, relationship graph and dashboard. On GitHub, every push is checked, and [a demo change that cuts off three clients](https://github.com/girisudhank8/dsci/actions/runs/53167506481) is refused.
+
+Still missing: accuracy per source type, which needs examples planted by a teammate, and the check of supplier CBOMs.
 
 ## What is new
 
-The core is the contradiction engine. Four of these six types work today:
+The core is the contradiction engine. Four of these six types work today. A fifth working type, configuration drift, covers other differences between file and server.
 
 | Contradiction | What it means | Why it matters |
 |---|---|---|
@@ -80,16 +90,16 @@ The core is the contradiction engine. Four of these six types work today:
 
 | Stage 2 MVP | Stage 3 Beta |
 |---|---|
-| Java, Python and Go source; nginx, OpenSSL and SSH configuration; Terraform and Kubernetes files | More frameworks and configuration formats |
-| Container images; Linux binaries through their imported functions | Firmware images; static binaries beyond "present" |
+| Java, Python and Go source; nginx and SSH configuration; Terraform and Kubernetes files | More frameworks and configuration formats |
+| Container images; Linux and Windows binaries through their imported functions | Firmware images; static binaries beyond "present" |
 | TLS and SSH endpoints in the lab, listing everything they accept | Supplier CBOM check across many suppliers |
-| Hidden fallback, blocked upgrade and dormant crypto | Undeclared crypto and unproven claim |
+| Hidden fallback, silent downgrade, blocked upgrade and dormant crypto | Undeclared crypto and unproven claim |
 | CLI, CI step, CycloneDX 1.7 export, one simple dashboard | Encrypted storage, roles, CERT-In report, "what to ask next" for large estates |
 
 ## How we will prove it
 
 - **Source code:** the public BF-CBOM test projects for Java, Python and Go, which have known calls and decoys. Check their licence first.
-- **Other source types:** a lab planted by a teammate who did not write the rules, with rules frozen before scoring.
+- **Other source types:** examples planted by a teammate who did not read the rules, with the answers sealed before the first run ([accuracy-test.md](accuracy-test.md)).
 - **Fair comparison:** report the gain where the baseline competes separately from source types it does not claim to cover.
 - **Contradictions:** precision and recall for each type.
 - **Ranking:** no ground truth exists for "correct" priority. Report whether any order breaks a dependency, and how stable tiers are when weights change.
@@ -102,7 +112,7 @@ The core is the contradiction engine. Four of these six types work today:
 - CERT-In asks for key state, creation and activation dates. Files often do not reveal these, so we mark them "not observable" rather than leave them blank.
 - "Nothing found" is reported as unknown, never as safe.
 - We scan only our own lab, never store private key material, and the backlog is advice, not approval.
-- A CBOM is a map for attackers, so reports are access-controlled and signed.
+- A CBOM is a map for attackers, so its reports need access control and signatures. The prototype has neither yet.
 
 ## Decisions for the team
 

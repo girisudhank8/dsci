@@ -57,6 +57,10 @@ critical_infrastructure = false   # true uses India's earlier dates; one service
 
 The `diff` command is the CI step: it exits with 1 if a new contradiction appeared or a client was locked out. `results` holds `scan.json`, `cbom.json` (CycloneDX 1.7) and `dashboard.html`, which opens in any browser and needs no server.
 
+On GitHub, [crypto-check.yml](../../.github/workflows/crypto-check.yml) does this on every push for the small deployment in [lab/shop](lab/shop). It starts real nginx with the old and the new file, and the run page names every client that would be cut off. To try it on your computer: `python -m lab.ci OLD_FOLDER NEW_FOLDER`.
+
+To measure accuracy, follow [../accuracy-test.md](../accuracy-test.md).
+
 To run the tests:
 
 ```powershell
@@ -72,12 +76,13 @@ python -m pytest
 | `contradictions.py` | The mismatch rules | **Yes** (the main idea) |
 | `clients.py` | Records real clients and shows what each one gets | **Yes** (part of the main idea) |
 | `steps.py` | The change order, and what has to wait for what | **Yes** (part of the main idea) |
+| `graph.py` | What relies on what | **Yes** (relationship linking) |
 | `rank.py` | Queues, factors, tiers, reasons | **Yes** (risk model) |
 | `changes.py` | Compares two scans | **Yes** (change tracking) |
 | `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `config_infra.py`, `image.py`, `binary.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
 | `scan.py`, `export.py`, `dashboard.py`, `__main__.py` | Run it, write the CBOM and the page, command line | No |
 
-**This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the seven modules marked "Yes" yourselves before you submit.
+**This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the eight modules marked "Yes" yourselves before you submit.
 
 It reuses ideas from the team's earlier Qubit-Guard project: the list of post-quantum algorithms, one endpoint probe group, an nginx rule and the dashboard layout.
 

@@ -18,8 +18,8 @@ Item 1 was approved separately and is finished. Items 2 to 12 were approved on 1
 | 8 | **Binaries (done)** for Linux and Windows | Linked crypto libraries and imported functions are found. Constants count only as weak evidence | D |
 | 9 | **Relationship graph (done)**: add library to application, and a graph view | The graph is in the CBOM and on the dashboard | None |
 | 10 | **Accuracy per source type (ready for the teammate: [accuracy-test.md](accuracy-test.md))** | Precision and recall are reported on a lab planted by a teammate. I can prepare everything except the planting | None |
-| 11 | **CI/CD** on GitHub | A GitHub Actions run fails when a change locks a client out | None |
-| 12 | **Abstract, screenshots and dashboard** updated to match | Every number in the abstract comes from the latest run | None |
+| 11 | **CI/CD (done)** on GitHub | A GitHub Actions run fails when a change locks a client out | None |
+| 12 | **Abstract, screenshots and dashboard (done)** updated to match | Every number in the abstract comes from the latest run | None |
 
 The comparison comes second because the problem statement requires it, and because it may show that later items need to change.
 
