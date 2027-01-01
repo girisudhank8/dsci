@@ -33,12 +33,12 @@ class Identity:
 
     @property
     def post_quantum(self):
-        return "MLKEM" in self.family or "Kyber" in self.family or self.family in PQC
+        return protects(self.family) or "Kyber" in self.family or self.family in PQC
 
     @property
     def pre_standard(self):
         """Post-quantum, but a draft or a candidate and not a finished standard."""
-        return "Kyber" in self.family or PQC.get(self.family, ("", True))[1] is False
+        return "Kyber" in self.family or "SNTRUP" in self.family or PQC.get(self.family, ("", True))[1] is False
 
     @property
     def classically_broken(self):
@@ -46,6 +46,11 @@ class Identity:
             return True
         size = self.params or ""
         return self.family in FACTORING_FAMILIES and size.isdigit() and int(size) < 2048
+
+
+def protects(name):
+    """Whether a key exchange, given by name, keeps today's clients safe from a quantum computer."""
+    return "MLKEM" in name or "SNTRUP" in name
 
 
 # Post-quantum families: what they do, and whether the standard is finished.
@@ -150,6 +155,61 @@ def jwt_identity(alg, key_params=None):
     family, scheme, function = JWT[alg[:2]]
     params = JWT_CURVE.get(alg) or (f"SHA{alg[2:]}" if family == "HMAC" else key_params)
     return Identity(family, params, scheme, function)
+
+
+# --- SSH names. The part after "@" names who defined it, and "-cert-v01" and "sk-" name how a key is stored ---
+
+SSH_KEX = {
+    "mlkem768x25519-sha256": group_identity("X25519MLKEM768"),          # the same hybrid as in TLS
+    "mlkem768nistp256-sha256": group_identity("SecP256r1MLKEM768"),
+    "mlkem1024nistp384-sha384": group_identity("SecP384r1MLKEM1024"),
+    "sntrup761x25519-sha512": Identity("X25519SNTRUP761", None, None, "key-exchange"),      # protects, but is not a NIST standard
+    "curve25519-sha256": group_identity("X25519"), "curve448-sha512": group_identity("X448"),
+    "ecdh-sha2-nistp256": group_identity("P-256"), "ecdh-sha2-nistp384": group_identity("P-384"), "ecdh-sha2-nistp521": group_identity("P-521"),
+    "diffie-hellman-group1-sha1": Identity("DH", "1024", None, "key-exchange"),
+    "diffie-hellman-group14-sha1": Identity("DH", "2048", None, "key-exchange"), "diffie-hellman-group14-sha256": Identity("DH", "2048", None, "key-exchange"),
+    "diffie-hellman-group15-sha512": Identity("DH", "3072", None, "key-exchange"), "diffie-hellman-group16-sha512": Identity("DH", "4096", None, "key-exchange"),
+    "diffie-hellman-group17-sha512": Identity("DH", "6144", None, "key-exchange"), "diffie-hellman-group18-sha512": Identity("DH", "8192", None, "key-exchange"),
+    "diffie-hellman-group-exchange-sha1": Identity("DH", None, None, "key-exchange"),       # the size is agreed on later
+    "diffie-hellman-group-exchange-sha256": Identity("DH", None, None, "key-exchange"),
+}
+SSH_KEYS = {"ssh-ed25519": ("EdDSA", "Ed25519", None), "ssh-ed448": ("EdDSA", "Ed448", None), "ssh-dss": ("DSA", "1024", None),
+            "ssh-rsa": ("RSA", None, "PKCS1v15"), "rsa-sha2-256": ("RSA", None, "PKCS1v15"), "rsa-sha2-512": ("RSA", None, "PKCS1v15"),
+            "ecdsa-sha2-nistp256": ("ECDSA", "P-256", None), "ecdsa-sha2-nistp384": ("ECDSA", "P-384", None),
+            "ecdsa-sha2-nistp521": ("ECDSA", "P-521", None),
+            "ssh-mldsa44-ed25519": ("ML-DSA", "44", "with Ed25519"),        # on by default since OpenSSH 10.6
+            "ssh-mldsa87-p384": ("ML-DSA", "87", "with P-384")}             # since OpenSSH 10.7
+SSH_SHA1 = {"ssh-rsa", "ssh-dss"}           # these two also sign with SHA-1
+
+
+def ssh_identities(name, function="key-exchange"):
+    """Every algorithm that one SSH name stands for. Signals such as ext-info-s stand for none.
+    `function` says which list it came from, which is all we know about a name we cannot read."""
+    base = name.partition("@")[0].lower().removeprefix("sk-").removesuffix("-cert-v01").removesuffix("-cert")
+    if base == "none" or base.startswith(("ext-info-", "kex-strict-")):
+        return []
+    old_hash = [hash_identity("sha1")] if base in SSH_SHA1 or base in SSH_KEX and base.endswith("-sha1") else []
+    if base in SSH_KEX:
+        return [SSH_KEX[base]] + old_hash
+    if base in SSH_KEYS:
+        family, params, scheme = SSH_KEYS[base]
+        return [Identity(family, params, scheme, "signature")] + old_hash
+    if m := re.fullmatch(r"hmac-(md5|sha1|sha2-(?:256|512))(?:-96)?(?:-etm)?", base):
+        return [Identity("HMAC", m[1].upper().replace("SHA2-", "SHA"), None, "mac")]
+    if m := re.fullmatch(r"umac-(64|128)(?:-etm)?", base):
+        return [Identity("UMAC", m[1], None, "mac")]
+    if m := re.fullmatch(r"aes(128|192|256)-(cbc|ctr|gcm)", base):
+        return [Identity("AES", m[1], m[2].upper(), "cipher")]
+    if m := re.fullmatch(r"(3des|blowfish)-(cbc|ctr)", base):
+        return [Identity({"3des": "3DES", "blowfish": "Blowfish"}[m[1]], None, m[2].upper(), "cipher")]
+    if base == "chacha20-poly1305" or base.startswith("arcfour"):
+        return [Identity("RC4" if base[0] == "a" else "ChaCha20-Poly1305", None, None, "cipher")]
+    return [unresolved(function, name)]
+
+
+def ssh_name(identity):
+    """The first name OpenSSH has for this key exchange, or None."""
+    return next((n for n, i in SSH_KEX.items() if i == identity), None)
 
 
 # --- Java names: one text such as "RSA/ECB/PKCS1Padding" carries everything ---

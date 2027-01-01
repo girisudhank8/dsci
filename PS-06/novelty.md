@@ -31,8 +31,8 @@ These were read from their public pages, and none of them was run. ShorSight's o
 
 ## Three examples that show the difference
 
-All three are planted in our lab, on local test servers.
+All three are planted in our lab, on local test servers. The same rules also run on real OpenSSH servers.
 
-1. **`grievance`: the endpoint accepts post-quantum, yet none of the six recorded clients gets it.** The server prefers the classical group. A scan that only lists accepted groups would call this service ready.
+1. **`grievance`: the endpoint accepts post-quantum, yet none of the six recorded TLS clients gets it.** The server prefers the classical group. A scan that only lists accepted groups would call this service ready.
 2. **`pension`: its own configuration line is right, and has no effect.** Another site on the same port decides. The fix belongs on a different line from the one everybody would look at.
 3. **`payments`: the obvious repair locks out three of six clients.** Allowing only post-quantum closes the finding and cuts off Java, Python and Windows curl. The CI step fails. The planned order adds post-quantum beside the old group first, and it passes.

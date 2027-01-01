@@ -137,6 +137,12 @@ def words(html):
     return re.sub(r"<[^>]+>", "", html)
 
 
+def test_code_is_not_called_unset_where_it_was_never_read(scan):
+    assert "Not read" not in to_html(scan)
+    scan["routes"][0].update(protocol="SSH", code_asks=[])
+    assert "Not read" in to_html(scan)
+
+
 def test_the_headline_is_counted_from_the_scan(scan):
     assert "1 of 1 services loses post-quantum" in words(to_html(scan))
     assert "0 of 2 connections are post-quantum today, and 1 could be without cutting anyone off" in to_html(scan)

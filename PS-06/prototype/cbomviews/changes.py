@@ -6,6 +6,7 @@ new scan. Otherwise it is unconfirmed: not seeing a problem does not prove it
 is gone. For the same reason a client's problem is closed only if that client
 was asked again.
 """
+from .identity import protects
 
 
 def _by_client(scan):
@@ -26,8 +27,7 @@ def _added_post_quantum(old, c):
     """The safe route adds post-quantum beside classical first. That shows up as an open fallback, but it is
     better than before if the endpoint is known to have accepted only classical."""
     before = [name for r in old.get("routes", []) if r["endpoint"] == c["endpoint"] for name in r.get("accepts", [])]
-    return c.get("type") == "open-fallback" and bool(before) and not any(
-        "MLKEM" in name for name in before)
+    return c.get("type") == "open-fallback" and bool(before) and not any(map(protects, before))
 
 
 def compare(old, new):

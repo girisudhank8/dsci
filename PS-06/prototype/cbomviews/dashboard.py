@@ -9,6 +9,7 @@ import json
 from datetime import datetime
 from html import escape
 
+from .identity import protects
 from .rank import TIER_MEANING
 
 EXPIRY_DAYS = 90
@@ -34,12 +35,12 @@ select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var
 .path{table-layout:fixed;width:1190px}.path th{vertical-align:bottom}.path th:nth-child(1){width:150px}.path .at{width:var(--w)}.path .gets{width:256px}
 .path td{position:relative;padding-top:14px;padding-bottom:12px;height:78px}.path td:first-child{font-weight:600;overflow-wrap:anywhere}.path small{display:block;font-size:13px;line-height:1.35;color:var(--dim)}
 .path b{display:block;font-size:14px;font-weight:600;line-height:1.35;margin-top:6px}
-.path [data-state=unset] b{font-weight:400;color:var(--dim)}
+.path :is([data-state=unset],[data-state=unread]) b{font-weight:400;color:var(--dim)}
 .mark{display:block;position:relative;z-index:1;width:18px;height:18px;border-radius:50%;background:var(--card)}
 [data-state=pq]>.mark{background:var(--pq)}[data-state=both]>.mark{background:linear-gradient(90deg,var(--pq) 50%,var(--old) 50%)}
 [data-state=old]>.mark{border:4px solid var(--old)}[data-state=unknown]>.mark{border:2px dashed var(--dim)}
 [data-state=ignored]>.mark{border:3px solid var(--pq);background:linear-gradient(135deg,var(--card) 42%,var(--bad) 42%,var(--bad) 58%,var(--card) 58%)}
-[data-state=unset]>.mark{width:4px;margin-left:7px;border-radius:2px;background:var(--line)}
+[data-state=unset]>.mark,[data-state=unread]>.mark{width:4px;margin-left:7px;border-radius:2px;background:var(--line)}
 [data-state=refused]>.mark,.cut::after{background:none;color:var(--bad);font:700 20px/18px var(--head);text-align:center}[data-state=refused]>.mark::before,.cut::after{content:"\\2715"}
 .cut,.carry,.plain,.unsure{position:absolute;top:20px;height:6px;left:calc(var(--w)*-1 + 36px);width:calc(var(--w) - 26px)}
 .carry{background:var(--pq)}.plain{top:22px;height:2px;background:var(--line)}.unsure{top:22px;height:0;border-top:2px dotted var(--dim)}
@@ -65,7 +66,7 @@ DECLARED = {"yes": "The configuration declares it.", "no": "The configuration do
 # Worst first: the order of the rows and the words for each type.
 TYPES = {"blocked-upgrade": "Blocked upgrade", "silent-downgrade": "Silent downgrade", "config-drift": "Configuration drift",
          "hidden-fallback": "Hidden fallback", "dormant": "Unused import", "open-fallback": "Fallback still open"}
-STATES = {"pq": "Post-quantum", "both": "Both", "old": "Classical", "ignored": "Set, but no effect", "unset": "Not set",
+STATES = {"pq": "Post-quantum", "both": "Both", "old": "Classical", "ignored": "Set, but no effect", "unset": "Not set", "unread": "Not read",
           "unknown": "No answer", "refused": "Refused"}
 RESULTS = {"post-quantum": "pq", "classical": "old", "refused": "refused", "unclear": "unknown"}
 
@@ -102,7 +103,7 @@ def _days_left(certificate, now):
 
 
 def _state(names):
-    strong = [n for n in names or [] if "MLKEM" in n]
+    strong = [n for n in names or [] if protects(n)]
     return "unset" if not names else "both" if 0 < len(strong) < len(names) else "pq" if strong else "old"
 
 
@@ -111,7 +112,8 @@ def _stations(r, scan):
     config = "ignored" if _state(r["config_ignored"]) in ("pq", "both") and _state(r["config_allows"]) in ("old", "unset") else _state(r["config_allows"])
     where = f'{r["governed_by"]} decides' if r["governed_by"] else r["config"] or "no configuration found"
     answered = scan["endpoints"].get(r["endpoint"]) != "no answer"
-    return [(_state(r["code_asks"]), ""), (config, where), (_state(r["accepts"]) if answered else "unknown", r["endpoint"])]
+    code = "unread" if r.get("protocol") == "SSH" else _state(r["code_asks"])       # we do not look for SSH in source code
+    return [(code, ""), (config, where), (_state(r["accepts"]) if answered else "unknown", r["endpoint"])]
 
 
 def _path(r, scan):
@@ -156,15 +158,21 @@ def _paths(scan):
     def worst(r):
         found = [order.index(c["type"]) for _, c in places if (c["service"], c["endpoint"]) == (r["service"], r["endpoint"])]
         return "cut" not in _path(r, scan)[1], min(found, default=len(order)), r["service"] or "~"
-    names = "".join(f"<span>{escape(c['name'])}</span>" for c in scan["clients"])
-    head = ('<th>Service</th><th class="at">Code asks for</th><th class="at">Configuration allows</th><th class="at">Endpoint accepts</th>'
-            f'<th class="gets">Clients get<div class="names">{names}</div></th><th>Finding</th>')
     legend = "".join(f'<li data-state="{s}"><span class="mark"></span>{w}</li>' for s, w in (
         ("pq", "Post-quantum"), ("both", "Post-quantum and classical"), ("old", "Classical only"), ("ignored", "Post-quantum is set, but has no effect"),
         ("refused", "Refused, or the point where post-quantum is lost")))
-    rows = "".join(_row(r, scan, places) for r in sorted(scan["routes"], key=worst))
-    return (f'<div class="wrap" style="--n:{len(scan["clients"]) or 1}"><table class="path"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
-            f'<ul class="legend">{legend}</ul>')
+    used = [p for p in ("TLS", "SSH") if any(r.get("protocol", "TLS") == p for r in scan["routes"])]
+    return "".join(_protocol(p, scan, places, worst, len(used) > 1) for p in used) + f'<ul class="legend">{legend}</ul>'
+
+
+def _protocol(protocol, scan, places, worst, titled):
+    clients = [c["name"] for c in scan["clients"] if c.get("protocol", "TLS") == protocol]
+    names = "".join(f"<span>{escape(c)}</span>" for c in clients)
+    head = ('<th>Service</th><th class="at">Code asks for</th><th class="at">Configuration allows</th><th class="at">Endpoint accepts</th>'
+            f'<th class="gets">Clients get<div class="names">{names}</div></th><th>Finding</th>')
+    rows = "".join(_row(r, scan, places) for r in sorted((r for r in scan["routes"] if r.get("protocol", "TLS") == protocol), key=worst))
+    title = f'<h3 class="when">{protocol} servers</h3>' if titled else ""
+    return f'{title}<div class="wrap" style="--n:{len(clients) or 1}"><table class="path"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
 
 
 def _headline(scan):

@@ -1,7 +1,7 @@
 """Plain records shared by every module."""
 from dataclasses import dataclass, field
 
-from .identity import Identity
+from .identity import Identity, group_name, ssh_name
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,26 @@ class Finding:
     @property
     def where(self):
         return f"{self.file}:{self.line}" if self.line else self.file
+
+
+@dataclass(frozen=True)
+class Protocol:
+    """The words an administrator needs, which differ between TLS and SSH."""
+    name: str
+    setting: str                # the configuration line that holds the key exchange list
+    needs: str                  # what supports ML-KEM
+    call: object                # identity -> the name to write in that line
+    block: str                  # where the setting goes if it is missing
+    restart: str                # what to do when the running server does not follow its file
+    record: str = ""            # extra words for the record command
+
+
+PROTOCOLS = {
+    "TLS": Protocol("TLS", "ssl_ecdh_curve", "OpenSSL 3.5 or later", group_name, "the server block at",
+                    "Reload it, check that its OpenSSL is 3.5 or later, and check for another TLS terminator in front"),
+    "SSH": Protocol("SSH", "KexAlgorithms", "OpenSSH 9.9 or later", ssh_name, "the sshd configuration at",
+                    "Restart sshd, and check that its OpenSSH is 9.9 or later", " --ssh"),
+}
 
 
 @dataclass

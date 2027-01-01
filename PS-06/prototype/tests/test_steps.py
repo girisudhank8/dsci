@@ -65,13 +65,20 @@ def test_first_allow_post_quantum_then_update_clients_then_close():
 def test_allowing_keeps_what_works_today():
     """Replacing the list instead of extending it would lock old clients out."""
     s = by_kind(steps(("pay", server("X25519:P-256"), result(["X25519", "P-256"], [CHROME, JAVA]))))
-    assert s["allow"].setting == {"where": "nginx.conf:1", "groups": "X25519MLKEM768:X25519:P-256"}
+    assert s["allow"].setting == {"where": "nginx.conf:1", "directive": "ssl_ecdh_curve", "groups": "X25519MLKEM768:X25519:P-256"}
     assert "nginx.conf:1" in s["allow"].action and "keep" in s["allow"].action
 
 
 def test_groups_nobody_wrote_down_are_kept_as_the_endpoint_showed_them():
     s = by_kind(steps(("pay", server(None), result(["X25519", "P-256"], [JAVA]))))
-    assert s["allow"].setting == {"where": "nginx.conf:1", "groups": "X25519MLKEM768:X25519:P-256"}
+    assert s["allow"].setting == {"where": "nginx.conf:1", "directive": "ssl_ecdh_curve", "groups": "X25519MLKEM768:X25519:P-256"}
+
+
+def test_reloading_into_a_stricter_file_would_cut_java_off_so_the_plan_widens_the_file():
+    """The file allows only post-quantum, and the running server does not follow it yet."""
+    s = by_kind(steps(("pay", server("X25519MLKEM768"), result(["X25519"], [CHROME, JAVA]))))
+    assert s["allow"].setting["groups"] == "X25519MLKEM768:X25519"
+    assert "java-26" in s["allow"].action and "chrome" not in s["allow"].action
 
 
 def test_nothing_to_allow_when_modern_clients_already_get_it():

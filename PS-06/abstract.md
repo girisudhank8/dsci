@@ -1,7 +1,7 @@
 # When code, configuration and endpoint disagree
 
 **A contradiction-aware CBOM for post-quantum migration**
-CSIC 2.0, PS-06 (Cryptography). Updated on 29 December 2026 after a new search and a working prototype. The reasoning is in [review-log.md](review-log.md), and the comparison with other tools is in [novelty.md](novelty.md).
+CSIC 2.0, PS-06 (Cryptography). Updated on 1 January 2027 after a new search and a working prototype. The reasoning is in [review-log.md](review-log.md), and the comparison with other tools is in [novelty.md](novelty.md).
 
 ## Abstract
 
@@ -19,9 +19,9 @@ Most CBOM tools list cryptography from each source without checking whether the 
 
 ## Current prototype
 
-A working prototype runs on a lab of 14 small services with planted faults. Local test servers stand in for nginx.
+A working prototype runs on a lab of 18 small services with planted faults: 14 behind TLS and 4 behind SSH. Local test servers stand in for nginx. The SSH servers are real OpenSSH.
 
-![Dashboard before any change, five of the 14 services](screenshots/1-before-five-services.png)
+![Dashboard before any change, five of the 18 services](screenshots/1-before-five-services.png)
 
 *Current prototype. Each line runs from code to client and breaks where post-quantum gets lost.*
 
@@ -29,16 +29,21 @@ A working prototype runs on a lab of 14 small services with planted faults. Loca
 
 *The same lab after the first steps of the tool's own plan. No recorded client was cut off.*
 
-| Measured in the lab on 29 December 2026 | Result |
+![The four SSH servers before any change](screenshots/5-ssh-before.png)
+
+*The same rules work for SSH. On `bastion`, someone tightened the file and never restarted the server.*
+
+| Measured in the lab on 1 January 2027 | Result |
 |---|---|
-| Planted findings detected | 11 of 11, with no false alarms |
-| Post-quantum connections, before and after the first steps of the plan | 12, then 39, of 78 pairs of client and service |
+| Planted findings detected | 14 of 14, with no false alarms |
+| Post-quantum connections, before and after the first steps of the plan | 14, then 43, of 86 pairs of client and service |
+| Predictions for SSH that real SSH clients confirmed | 8 of 8 before the changes, and 8 of 8 after |
 | Clients cut off by those first steps | 0 |
 | Clients cut off by the obvious repair of one service | 3 of 6, and the CI step fails |
 
 Only the first steps, which add post-quantum beside the old choice, were rehearsed. Updating clients and closing the old choice were not. The rules, the lab and the expected answers also have the same author, so this shows that the idea works. It is **not an accuracy result**.
 
-Working today: Python and Java source, nginx configuration, live TLS endpoints, six recorded clients, certificates, CycloneDX 1.7, risk tiers, change order, CI step and dashboard. Not built yet: a third language, binaries, containers, SSH, infrastructure files, keystores and the comparison with the PQCA baseline.
+Working today: Python and Java source, nginx and OpenSSH configuration, live TLS and SSH endpoints, eight recorded clients, certificates, CycloneDX 1.7, risk tiers, change order, CI step and dashboard. Not built yet: a third language, binaries, containers, infrastructure files, keystores and the comparison with the PQCA baseline.
 
 ## What is new
 

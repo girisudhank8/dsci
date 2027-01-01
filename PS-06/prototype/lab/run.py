@@ -4,7 +4,8 @@ Starts local TLS servers on 127.0.0.1, scans them and compares the result with
 expected.json. Then it changes the lab twice: once with a hasty repair, and once
 by following the tool's own plan. Both times it shows the difference.
 
-The servers are `openssl s_server`, not nginx. They stand in for it.
+The TLS servers are `openssl s_server`, not nginx. They stand in for it. The SSH servers are
+real OpenSSH, and real SSH clients confirm what the tool says they get.
 """
 import contextlib
 import io
@@ -16,6 +17,9 @@ from pathlib import Path
 
 from cbomviews.__main__ import main
 from cbomviews.config_nginx import scan_config
+from cbomviews.config_ssh import scan_sshd_config
+from cbomviews.identity import ssh_identities
+from lab.ssh_server import SshServer, find_clients, find_sshd, really_gets
 from lab.tls_server import LabServer, find_openssl, make_certificate
 
 LAB = Path(__file__).parent
@@ -51,17 +55,33 @@ def check(scan, expected):
     return problems
 
 
-def follow_plan(conf, steps):
-    """Write every group list the plan names into nginx.conf, exactly as given."""
-    lines = conf.read_text(encoding="utf-8").splitlines()
+def follow_plan(folder, steps):
+    """Write every group list the plan names into its file, exactly as given."""
     for setting in sorted((s["setting"] for s in steps if s["setting"]), key=lambda x: -int(x["where"].rpartition(":")[2])):
-        n = int(setting["where"].rpartition(":")[2])
-        new = f"    ssl_ecdh_curve {setting['groups']};"
-        if lines[n - 1].split()[0] == "ssl_ecdh_curve":
+        file, _, n = setting["where"].rpartition(":")
+        lines, n = (folder / file).read_text(encoding="utf-8").splitlines(), int(n)
+        tls = setting["directive"] == "ssl_ecdh_curve"
+        new = f"    {setting['directive']} {setting['groups']};" if tls else f"{setting['directive']} {setting['groups']}"
+        if lines[n - 1].split()[0] == setting["directive"]:
             lines[n - 1] = new
         else:                               # the plan names the start of the block, so nothing is set there yet
             lines.insert(n, new)
-    conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (folder / file).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def confirm_ssh(scan, live):
+    """Ask real SSH clients, and compare with what the scan says they get."""
+    paths, problems, checked = find_clients(), [], 0
+    said = {(r["service"], c["client"]): c for r in scan["routes"] for c in r["clients"]}
+    pairs = [(s, c) for s, c in said if s in live and c in paths]
+    with ThreadPoolExecutor(4) as pool:
+        for (service, client), true in zip(pairs, pool.map(lambda p: really_gets(paths[p[1]], live[p[0]]["port"]), pairs)):
+            wanted = ssh_identities(true)[0].name if true else None
+            checked += said[service, client]["group"] == wanted
+            if said[service, client]["group"] != wanted:
+                problems.append(f"{service}: {client} really gets {true}, but the scan says {said[service, client]['group']}")
+    print(f"REAL SSH CLIENTS: {checked} of {len(pairs)} predictions confirmed")
+    return problems
 
 
 def configured_groups(conf, port):
@@ -89,12 +109,23 @@ def run():
     if WORK.exists():
         shutil.rmtree(WORK)
     estate = WORK / "estate"
-    for name in ("apps", "clients"):
+    for name in ("apps", "clients", "ssh"):
         shutil.copytree(LAB / name, estate / name)
     for name in ("estate.toml", "nginx.conf"):
         shutil.copy(LAB / name, estate / name)
     (estate / "certs").mkdir()
     expected = json.loads((LAB / "expected.json").read_text(encoding="utf-8"))
+    ssh = expected["ssh"]
+    if find_sshd():
+        for part in ("contradictions", "must_be_gaps"):
+            expected[part] += ssh[part]
+        for part in ("client_gets", "fix_must_name"):
+            expected[part] |= ssh[part]
+    else:
+        print("No OpenSSH 9.9 or later was found here or in WSL, so the SSH servers are left out.")
+        text = (estate / "estate.toml").read_text(encoding="utf-8")
+        (estate / "estate.toml").write_text("\n".join(x for x in text.splitlines() if "ssh://" not in x and not x.startswith("ssh_configs")), encoding="utf-8")
+        ssh["live"] = {}
     names = [p.name for p in (LAB / "apps").iterdir()]
     with ThreadPoolExecutor(4) as pool:
         days = {"ledger": 45}
@@ -106,6 +137,11 @@ def run():
         if name in servers:
             servers[name].stop()
         servers[name] = LabServer(certs[name], groups, live["protocols"], live["port"], prefer=live.get("server_order_wins", False)).start()
+
+    def serve_ssh(name, groups):
+        if name in servers:
+            servers[name].stop()
+        servers[name] = SshServer(groups, ssh["live"][name]["port"]).start()
 
     def scan(name):
         main(["scan", str(estate / "estate.toml"), "--out", str(WORK / name)])
@@ -120,8 +156,11 @@ def run():
     try:
         for name, live in expected["live"].items():
             serve(name, live["groups"])
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda x: serve_ssh(x[0], x[1]["groups"]), ssh["live"].items()))
         before = scan("before")
         problems = check(before, expected)
+        problems += confirm_ssh(before, ssh["live"]) if ssh["live"] else []
 
         print("\n=== A hasty repair: payments allows only post-quantum. The gateway server is stopped too. ===")
         original = conf.read_text(encoding="utf-8")
@@ -135,14 +174,19 @@ def run():
 
         print("\n=== The same lab, now following the first steps of the plan ===")
         conf.write_text(original, encoding="utf-8")
-        follow_plan(conf, before["steps"])
+        follow_plan(estate, before["steps"])
         serve("gateway", expected["live"]["gateway"]["groups"])
+        by_port = {live["port"]: name for name, live in ssh["live"].items()}
         for s in before["steps"]:
-            if s["kind"] in ("align", "allow"):
-                port = int(s["key"].rpartition(":")[2])
+            port = int(s["key"].rpartition(":")[2]) if s["kind"] in ("align", "allow") else None
+            if port in by_port:
+                file = f"ssh/{by_port[port]}.conf"
+                serve_ssh(by_port[port], ",".join(scan_sshd_config((estate / file).read_text(encoding="utf-8"), file).servers[0].names_in_order))
+            elif port:
                 serve(next(n for n, live in expected["live"].items() if live["port"] == port), configured_groups(conf, port))
         with contextlib.redirect_stdout(io.StringIO()):
             after = scan("after")
+        problems += confirm_ssh(after, ssh["live"]) if ssh["live"] else []
         problems += check_rehearsal(before, after, changes("after"))
     finally:
         for server in servers.values():

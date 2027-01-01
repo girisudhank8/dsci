@@ -2,6 +2,8 @@
 import re
 import uuid
 
+from .identity import protects
+
 PRIMITIVE = {"signature": "signature", "encryption": "pke", "hash": "hash", "mac": "mac", "key": "unknown"}
 FUNCTIONS = {"signature": ["sign", "verify"], "encryption": ["encrypt", "decrypt"], "hash": ["digest"], "mac": ["tag"],
              "cipher": ["encrypt", "decrypt"], "key-exchange": ["keyderive"], "key": ["unknown"]}
@@ -19,7 +21,7 @@ def _ref(kind, name):
 def _algorithm(a):
     function, family = a["function"], a["family"]
     if function == "key-exchange":
-        primitive = "combiner" if "MLKEM" in family and not family.startswith("MLKEM") else "kem" if "MLKEM" in family else "key-agree"
+        primitive = "combiner" if protects(family) and not family.startswith("MLKEM") else "kem" if "MLKEM" in family else "key-agree"
         primitive = "pke" if a["scheme"] == "key-transport" else primitive
     elif function == "cipher":
         primitive = "ae" if a["scheme"] == "GCM" or "Poly1305" in family else "stream-cipher" if family == "RC4" else "block-cipher"

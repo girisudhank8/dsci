@@ -209,5 +209,62 @@
       "chrome-159": "classical",
       "java-26": "classical"
     }
+  },
+  "ssh": {
+    "note": "These need OpenSSH 9.9 or later. Without it the lab leaves them out and says so.",
+    "live": {
+      "transfer": {
+        "port": 18461,
+        "groups": "mlkem768x25519-sha256,curve25519-sha256"
+      },
+      "bastion": {
+        "port": 18462,
+        "groups": "curve25519-sha256"
+      },
+      "vault": {
+        "port": 18463,
+        "groups": "mlkem768x25519-sha256,curve25519-sha256"
+      },
+      "legacy": {
+        "port": 18464,
+        "groups": "curve25519-sha256,diffie-hellman-group14-sha1"
+      }
+    },
+    "contradictions": [
+      [
+        "open-fallback",
+        "transfer",
+        "127.0.0.1:18461",
+        "yes"
+      ],
+      [
+        "blocked-upgrade",
+        "bastion",
+        "127.0.0.1:18462",
+        null
+      ],
+      [
+        "hidden-fallback",
+        "vault",
+        "127.0.0.1:18463",
+        "no"
+      ]
+    ],
+    "client_gets": {
+      "transfer": {
+        "openssh-10.2": "post-quantum",
+        "windows-openssh-9.5": "classical"
+      },
+      "bastion": {
+        "openssh-10.2": "classical",
+        "windows-openssh-9.5": "classical"
+      }
+    },
+    "fix_must_name": {
+      "bastion": "Restart sshd"
+    },
+    "must_be_gaps": [
+      "ssh/legacy.conf: KexAlgorithms is not set"
+    ]
   }
 }

@@ -248,7 +248,7 @@ def test_the_plan_is_part_of_the_result(estate, client):
     s = with_clients(path, client)
     assert {x["kind"] for x in s["steps"]} == {"allow", "client", "close", "certificate", "code"}
     allow = next(x for x in s["steps"] if x["kind"] == "allow")
-    assert allow["setting"] == {"where": "nginx.conf:3", "groups": "X25519MLKEM768:X25519"} and allow["wave"] == 1
+    assert allow["setting"] == {"where": "nginx.conf:3", "directive": "ssl_ecdh_curve", "groups": "X25519MLKEM768:X25519"} and allow["wave"] == 1
 
 
 def test_an_unclear_client_means_the_endpoint_is_only_partly_answered(estate, client, monkeypatch):

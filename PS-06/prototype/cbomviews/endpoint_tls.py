@@ -57,6 +57,9 @@ class EndpointResult:
     inconclusive: list = field(default_factory=list)    # text
     preferred: Identity | None = None
     clients: list = field(default_factory=list)         # clients.Outcome, one per recorded client
+    protocol: str = "TLS"
+    also: list = field(default_factory=list)            # SSH: accepted ciphers, MACs and host keys
+    lists: dict = field(default_factory=dict)           # SSH: the names exactly as the server sent them
 
 
 def _u16s(values):

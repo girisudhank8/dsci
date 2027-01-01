@@ -22,6 +22,9 @@ class ServerBlock:
     misplaced: list = field(default_factory=list)       # group names in ssl_ciphers, where they do nothing
     targets: list = field(default_factory=list)         # (host, port) behind proxy_pass
     certificates: list = field(default_factory=list)
+    protocol: str = "TLS"
+    also: list = field(default_factory=list)            # SSH: ciphers, MACs and host keys the file names
+    names_in_order: list = field(default_factory=list)  # SSH: KexAlgorithms exactly as written
 
     @property
     def where(self):

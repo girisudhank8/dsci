@@ -11,8 +11,9 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
+from .endpoint_ssh import GREETING, KEXINIT, algorithms, read_offer
 from .endpoint_tls import DHE, ECDHE, FFDHE, GROUPS, REFUSALS, RSA, RSA_TRANSPORT, _ask, _read, check_lab_address
-from .identity import Identity, group_identity
+from .identity import Identity, group_identity, ssh_identities
 
 NAMES = {code: name for name, code in GROUPS.items()} | {0x0103: "ffdhe6144", 0x0104: "ffdhe8192"}
 ML_DSA = {0x0904, 0x0905, 0x0906}
@@ -46,6 +47,7 @@ def _numbers(body):
 class Client:
     name: str
     hello: bytes                    # the handshake message, without the record header
+    protocol = "TLS"
 
     def _list(self, kind):
         return next((_numbers(body) for k, body in _split(self.hello)[1] if k == kind), [])
@@ -80,8 +82,36 @@ class Client:
 
 
 @dataclass(frozen=True)
+class SshClient:
+    name: str
+    hello: bytes                    # its SSH_MSG_KEXINIT message
+    protocol = "SSH"
+
+    @property
+    def lists(self):
+        return algorithms(self.hello)
+
+    @property
+    def _order(self):
+        return [ssh_identities(n)[0] for n in self.lists["kex"]]
+
+    @property
+    def offers(self):
+        return {i for i in self._order if i.resolved}
+
+    @property
+    def classical_first(self):
+        order = [i.post_quantum for i in self._order if i.resolved]
+        return any(order) and not order[0]
+
+    @property
+    def checks_ml_dsa(self):
+        return any("mldsa" in n.replace("-", "") for n in self.lists["host_key"])
+
+
+@dataclass(frozen=True)
 class Outcome:
-    client: Client
+    client: Client | SshClient
     result: str                     # post-quantum | classical | refused | unclear
     identity: Identity | None = None
     detail: str = ""
@@ -105,6 +135,36 @@ def record(port=0, timeout=60, ready=lambda port: None):
     return message
 
 
+def record_ssh(port=0, timeout=60, ready=lambda port: None):
+    """The same for an SSH client. Its random value is blanked, because nothing needs it."""
+    with socket.create_server(("127.0.0.1", port)) as server:
+        server.settimeout(timeout)
+        ready(server.getsockname()[1])
+        connection, _ = server.accept()
+    with connection:
+        connection.settimeout(timeout)
+        connection.sendall(GREETING)
+        try:
+            message = read_offer(connection)
+        except (ValueError, ConnectionError):
+            raise ValueError("that was not an SSH client") from None
+    return message[:1] + bytes(16) + message[17:]
+
+
+def agree(client, result):
+    """What an SSH client gets. Both lists are known, and the rule is fixed: the first name in the
+    client's list that the server has too (RFC 4253, 7.1). So nothing more has to be sent."""
+    ours, theirs = client.lists, result.lists
+    common = {kind: next((n for n in ours[kind] if n in theirs[kind]), None) for kind in ours}
+    for kind, words in (("kex", "key exchange"), ("host_key", "host key type"), ("cipher_in", "cipher"), ("cipher_out", "cipher")):
+        if common[kind] is None:
+            return Outcome(client, "refused", None, f"no common {words}")
+    identity = ssh_identities(common["kex"])[0]
+    if not identity.resolved:
+        return Outcome(client, "unclear", None, f"both agree on {common['kex']}, which we do not know")
+    return Outcome(client, "post-quantum" if identity.post_quantum else "classical", identity)
+
+
 def save(client, path, note):
     text = client.hello.hex()
     lines = [text[i:i + 100] for i in range(0, len(text), 100)]
@@ -115,8 +175,12 @@ def load(path):
     path = Path(path)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     try:
-        client = Client(path.stem, bytes.fromhex("".join(x for x in lines if not x.startswith("#"))))
-        _split(client.hello)
+        hello = bytes.fromhex("".join(x for x in lines if not x.startswith("#")))
+        if hello[:1] == bytes([KEXINIT]):
+            algorithms(hello)
+            return SshClient(path.stem, hello)
+        client = Client(path.stem, hello)
+        _split(hello)
     except ValueError:
         raise ValueError(f"{path.name} is not a recorded client; make one with: python -m cbomviews record") from None
     return client

@@ -28,6 +28,7 @@ class Route:
     server: object | None           # config_nginx.ServerBlock
     sni: str | None = None
     basis: tuple = ()               # why we believe these belong together
+    protocol: str = "TLS"
     governor: object | None = None  # another block, if that one decides this endpoint's key-exchange groups
 
 
@@ -60,16 +61,24 @@ def _blocks_at(ip, port, servers):
     return blocks, next((s for s, a in fits if (a, port) in s.default_for), blocks[0] if blocks else None)
 
 
-def link(services, servers, endpoints):
+def link(services, servers, endpoints, ssh=frozenset()):
+    """`ssh` names the endpoints that speak SSH. All others speak TLS."""
     links, linked, seen_blocks = Links(), set(), set()
     for endpoint in endpoints:
         ip, _, port = endpoint.rpartition(":")
-        blocks, default = _blocks_at(ip, int(port), servers)
+        protocol = "SSH" if endpoint in ssh else "TLS"
+        blocks, default = _blocks_at(ip, int(port), [s for s in servers if s.protocol == protocol])
         for block in blocks:
             seen_blocks.add(block.where)
             basis, governor = f"{block.where} listens on {port}", None if block is default else default
             sni = block.names[0] if block.names else None
             found = False
+            if protocol == "SSH":                       # nothing stands behind it, so the owner has to name its service
+                service, where = _service_for(ip, int(port), services, links.gaps, block.where)
+                if service:
+                    found = True
+                    linked.add(service.name)
+                    links.routes.append(Route(endpoint, service.name, block, None, (basis, f"{where} names port {port}"), protocol, governor))
             for host, target in block.targets:
                 service, where = _service_for(host, target, services, links.gaps, block.where)
                 if service:
@@ -77,9 +86,9 @@ def link(services, servers, endpoints):
                     linked.add(service.name)
                     links.routes.append(Route(endpoint, service.name, block, sni,
                                               (basis, f"it forwards to {host}:{target}", f"{where} listens on {target}"),
-                                              governor))
+                                              protocol, governor))
             if not found:
-                links.routes.append(Route(endpoint, None, block, sni, (basis,), governor))
+                links.routes.append(Route(endpoint, None, block, sni, (basis,), protocol, governor))
                 links.gaps.append(f"{endpoint}: {block.where} serves it, but no scanned service was matched behind it")
         if not blocks:
             service, where = _service_for(ip, int(port), services, links.gaps, endpoint)
@@ -88,7 +97,7 @@ def link(services, servers, endpoints):
             else:
                 links.gaps.append(f"{endpoint}: no configuration or service was matched to this endpoint")
             links.routes.append(Route(endpoint, service.name if service else None, None, None,
-                                      (f"{where} listens on {port}",) if service else ()))
+                                      (f"{where} listens on {port}",) if service else (), protocol))
     for s in services:
         if s.name not in linked:
             why = "no endpoint was matched" if s.listens else "its listening port is not known; add `port`"

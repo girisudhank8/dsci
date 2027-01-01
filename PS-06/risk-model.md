@@ -76,7 +76,7 @@ No change moved any service by two tiers. The late year matters most.
 | First date-based rule | 6 / 9 / 14 | 13% / 33% / 54% |
 | **This version** | **12 / 4 / 13** | **23% / 42% / 35%** |
 
-The lab had 11 services when these were compared. It now has 14, and this version gives 14 / 4 / 17.
+The lab had 11 services when these were compared. It now has 18, and this version gives 16 / 9 / 20.
 
 The first date-based rule put fewer items in tier 1, but checking it against the sources showed that it was too lenient:
 

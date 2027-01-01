@@ -1,6 +1,8 @@
 # The owner writes only what no scanner can find out.
-# Nothing here says which configuration or endpoint belongs to which service.
+# Nothing here says which configuration or endpoint belongs to which service. The four SSH
+# services at the end are the exception: no program stands behind them, so the owner names the port.
 configs = ["nginx.conf"]
+ssh_configs = ["ssh/transfer.conf", "ssh/bastion.conf", "ssh/vault.conf", "ssh/legacy.conf"]
 endpoints = [
   "127.0.0.1:18441",
   "127.0.0.1:18442",
@@ -15,9 +17,13 @@ endpoints = [
   "127.0.0.1:18451",
   "127.0.0.1:18452",
   "127.0.0.1:18453",
+  "ssh://127.0.0.1:18461",
+  "ssh://127.0.0.1:18462",
+  "ssh://127.0.0.1:18463",
+  "ssh://127.0.0.1:18464",
 ]
 
-# Real clients, each recorded once on loopback: python -m cbomviews record NAME
+# Real clients, each recorded once on loopback: python -m cbomviews record NAME (with --ssh for SSH)
 clients = [
   "clients/chrome-159.hello",
   "clients/node-22.hello",
@@ -25,6 +31,8 @@ clients = [
   "clients/java-26.hello",
   "clients/python-3.11.hello",
   "clients/windows-curl.hello",
+  "clients/openssh-10.2.hello",
+  "clients/windows-openssh-9.5.hello",
 ]
 
 # The years the backlog is planned against. The reasons are in ../risk-model.md.
@@ -159,3 +167,39 @@ shelf_life_years = 10
 trust_years = 2
 criticality = "medium"
 exposure = "internet"
+
+[[services]]
+name = "transfer"
+port = 18461
+data_class = "files from partners"
+shelf_life_years = 5
+trust_years = 1
+criticality = "medium"
+exposure = "partner"
+
+[[services]]
+name = "bastion"
+port = 18462
+data_class = "administrator sessions"
+shelf_life_years = 10
+trust_years = 1
+criticality = "high"
+exposure = "internet"
+
+[[services]]
+name = "vault"
+port = 18463
+data_class = "backups of health records"
+shelf_life_years = 30
+trust_years = 1
+criticality = "high"
+exposure = "internal"
+
+[[services]]
+name = "legacy"
+port = 18464
+data_class = "old reports"
+shelf_life_years = 1
+trust_years = 1
+criticality = "low"
+exposure = "internal"

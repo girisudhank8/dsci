@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .changes import compare
-from .clients import Client, record, save
+from .clients import Client, SshClient, record, record_ssh, save
 from .dashboard import to_html
 from .export import to_cyclonedx
 from .rank import TIER_MEANING
@@ -69,10 +69,14 @@ def show_changes(d):
 
 
 def record_client(args):
-    tell = lambda port: print(f"Connect the client to https://127.0.0.1:{port} now. It will report an error, which is expected.", flush=True)
+    to = "ssh -p {} 127.0.0.1" if args.ssh else "https://127.0.0.1:{}"
+    tell = lambda port: print(f"Connect the client to {to.format(port)} now. It will report an error, which is expected.", flush=True)
     try:
-        heard = Client(args.name, record(args.port, args.wait, tell))
-        client = Client(args.name, heard.addressed_to(None)[5:])        # do not keep the site it asked for, or an old session
+        if args.ssh:
+            client = SshClient(args.name, record_ssh(args.port, args.wait, tell))
+        else:
+            heard = Client(args.name, record(args.port, args.wait, tell))
+            client = Client(args.name, heard.addressed_to(None)[5:])    # do not keep the site it asked for, or an old session
     except TimeoutError:
         raise ValueError("no client connected in time") from None
     path = Path(args.out) / f"{args.name}.hello"
@@ -91,8 +95,9 @@ def main(argv=None):
     diff.add_argument("old")
     diff.add_argument("new")
     diff.add_argument("--fail-on-new", action="store_true", help="exit 1 if a new contradiction appeared or a client was locked out (for CI)")
-    listen = commands.add_parser("record", help="record how a real client opens a TLS connection")
+    listen = commands.add_parser("record", help="record how a real client opens a TLS or SSH connection")
     listen.add_argument("name")
+    listen.add_argument("--ssh", action="store_true", help="the client speaks SSH")
     listen.add_argument("--out", default=".", help="folder for NAME.hello")
     listen.add_argument("--port", type=int, default=0)
     listen.add_argument("--wait", type=float, default=60, help="seconds to wait for the client")

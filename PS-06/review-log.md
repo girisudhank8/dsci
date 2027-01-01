@@ -148,6 +148,13 @@ The paper also helps the case. It reports that a one-word change in an nginx set
 - **"Accepts post-quantum" is not enough.** A server can accept it and still give every client classical. That is the new type, silent downgrade.
 - **A declared fallback is not a contradiction.** Counting it as one made a good migration step look worse. It is now listed as unfinished work.
 
+## Round five: does the idea hold beyond TLS? (1 January 2027)
+
+- **Yes, with the same rules.** SSH needed a new reader and a new probe. The contradiction rules needed only different words for the fixes.
+- **SSH is easier to prove.** The server lists everything in its first message, and the client's order decides. So the tool calculates what a client gets, and real clients confirmed it 8 of 8 times.
+- **SSH showed a flaw in our plan.** If a file is stricter than the running server, a restart cuts old clients off. The plan used to say "restart". Now it first widens the file, for TLS as well.
+- **Check claims against the source, not the installed version.** I first wrote that SSH has no post-quantum host keys, because OpenSSH 10.2 has none. The [release notes](https://www.openssh.com/releasenotes.html) show `ssh-mldsa44-ed25519` enabled from 10.6. The plan now adds the new host key beside the old one, then updates clients, then removes the old one.
+
 ## Questions the jury may ask
 
 1. *How is this different from CBOMkit?* It finds assets and links them. It does not document live endpoint checks, risk ranking or scan comparison.

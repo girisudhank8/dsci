@@ -11,9 +11,11 @@ urgent finding that waits for it. Steps of the same wave can run in parallel.
 """
 from dataclasses import dataclass, field
 
-from .identity import group_identity, group_name
+from .identity import group_identity
+from .model import PROTOCOLS
 
 HYBRID = group_identity("X25519MLKEM768")
+HOST_KEY = "ssh-mldsa44-ed25519"
 KINDS = ("learn", "align", "allow", "client", "issuer", "close", "certificate", "code")
 CODE_NOTES = {
     "signature": "First make sure everyone who checks these signatures accepts the new ones too",
@@ -41,26 +43,40 @@ def _short(identity):
     return identity.name.removesuffix(" key-exchange")
 
 
-def _allow(address, deciding, accepted, standard, contradictions):
+def _allow(address, deciding, result, outcomes, standard, contradictions):
     """Offer post-quantum first and keep everything that works today."""
+    words, accepted = PROTOCOLS[result.protocol], result.accepted
     configured = [g.identity for g in deciding.groups or []] if deciding else []
-    current = configured or list(dict.fromkeys(f.identity for f in accepted if f.symbol.startswith("TLSv1.3")))
+    current = configured or list(dict.fromkeys(f.identity for f in accepted if not f.symbol.startswith("TLSv1.2")))
     new = [i for i in configured if i in standard or i.post_quantum and not i.pre_standard] or [HYBRID]
-    names = [group_name(i) for i in new + [i for i in current if i not in new]]
-    wanted, where = _short(new[0]), address
+    # The file can be stricter than the running server. Then a restart would cut off whoever needs what the file leaves out.
+    after = set(new + current)
+    stranded = [o for o in outcomes if o.identity and not o.client.offers & after and not o.detail.startswith("TLSv1.2")]
+    keep = list(dict.fromkeys(o.identity for o in stranded)) if outcomes else \
+        [f.identity for f in accepted if f.identity not in after and not f.symbol.startswith("TLSv1.2")] if configured and not set(current) & {f.identity for f in accepted} else []
+    names = [words.call(i) for i in new + [i for i in current if i not in new] + keep]
+    if result.protocol == "SSH":                                # several SSH names can mean the same algorithm, so keep them as they are
+        first = [words.call(i) for i in new]
+        written = deciding.names_in_order if configured else result.lists["kex"]
+        names = first + [n for n in written if n not in first] + [words.call(i) for i in keep]
+    wanted, where = words.call(new[0]), address
     if deciding is None:
         action = f"Let the application at {address} accept {wanted} as well, and keep what it accepts today"
     elif not configured:
         where = deciding.where
-        action = f"Set ssl_ecdh_curve in the server block at {where}: {wanted} first, and keep the groups it accepts today"
+        action = f"Set {words.setting} in {words.block} {where}: {wanted} first, and keep the groups it accepts today"
     else:
         where = deciding.groups[0].where
-        if current[0] == new[0]:
+        if keep:
+            who = f", because {', '.join(o.client.name for o in stranded)} would lose access" if stranded else ""
+            action = f"Add {', '.join(map(words.call, keep))} to the list at {where}{who}. Then restart the server, so that it follows the list"
+        elif current[0] == new[0]:
             action = next((c.fix for c in contradictions if c.type in ("blocked-upgrade", "silent-downgrade")), f"Reload the server that uses {where}")
         else:
             action = f"{'Move' if new[0] in current else 'Add'} {wanted} to the front of the list at {where}, and keep the other groups"
-    setting = {"where": where, "groups": ":".join(names)} if deciding and all(names) else None
-    return Step(f"allow|{address}", "allow", action, [where], note="Needs OpenSSL 3.5 or later on that server", setting=setting)
+    separator = "," if result.protocol == "SSH" else ":"
+    setting = {"where": where, "directive": words.setting, "groups": separator.join(names)} if deciding and all(names) else None
+    return Step(f"allow|{address}", "allow", action, [where], note=f"Needs {words.needs} on that server", setting=setting)
 
 
 def _at_endpoint(address, rows, items, contradictions):
@@ -73,20 +89,22 @@ def _at_endpoint(address, rows, items, contradictions):
     answered = bool(accepted) or any(x.refused for x in results)
     evidence = accepted if answered else list(deciding.groups or []) if deciding else []
     standard = {f.identity for f in accepted if f.identity.post_quantum and not f.identity.pre_standard}
+    strong = {f.identity for f in accepted if f.identity.post_quantum}
+    words = PROTOCOLS[results[0].protocol]
     places = {address} | {g.where for g in (deciding.groups or [] if deciding else [])}
     exchange = [i for i in items if i.service in services and i.queue == "key-exchange" and places & set(i.where)]
     here = [c for c in contradictions if c.endpoint == address]
     keys = lambda *types: [c.key for c in here if c.type in types]
 
     def step(kind, name, action, **more):
-        steps.append(Step(f"{kind}|{name}", kind, action, services=services, **more))
+        steps.append(Step(name if name.startswith("hostkey-") else f"{kind}|{name}", kind, action, services=services, **more))
         return steps[-1].key
 
     learn = align = None
     if not answered:
         learn = step("learn", address, f"Get an answer from {address}. Until then nobody knows what it accepts", where=[address])
     elif not outcomes:
-        learn = step("learn", address, f"Find out which clients use {address}, and record one of each kind: python -m cbomviews record NAME",
+        learn = step("learn", address, f"Find out which clients use {address}, and record one of each kind: python -m cbomviews record NAME{words.record}",
                      where=[address])
     drift = [c for c in here if c.type == "config-drift"]
     if drift:
@@ -96,7 +114,7 @@ def _at_endpoint(address, rows, items, contradictions):
     held_back = any(o.result == "classical" and o.client.offers & standard and not o.client.classical_first for o in outcomes)
     allowed = answered and (not standard or held_back)
     if allowed:
-        allow = _allow(address, deciding, accepted, standard, here)
+        allow = _allow(address, deciding, results[0], outcomes, standard, here)
         allow.services, allow.needs, allow.closes = services, list(before), keys("blocked-upgrade", "silent-downgrade")
         allow.tier = min((i.tier for i in exchange), default=3)
         steps.append(allow)
@@ -110,8 +128,8 @@ def _at_endpoint(address, rows, items, contradictions):
         server = next((r.server for r in routes if r.server and "TLSv1.2" in r.server.protocols), None)
         what = [f"remove {', '.join(sorted(groups))} ({deciding.groups[0].where if deciding and deciding.groups else address})"] if groups else []
         what += [f"turn off TLSv1.2 ({server.protocols_at if server else address})"] if tls12 else []
-        behind = [o.client for o in connected if not o.client.offers & (standard or {HYBRID})]
-        waits = [step("client", f"{c.name}|key-exchange", f"Update {c.name} so that it supports {_short(HYBRID)}") for c in behind]
+        behind = [o.client for o in connected if not o.client.offers & (strong or {HYBRID})]
+        waits = [step("client", f"{c.name}|key-exchange", f"Update {c.name} so that it supports {words.call(HYBRID)}") for c in behind]
         action = " and ".join(what)
         step("close", address, f"Once its clients are ready, {action}" if waits or learn else action[0].upper() + action[1:], where=[address], needs=before + ([learn] if learn else []) + waits,
              closes=keys("hidden-fallback", "open-fallback", *([] if allowed else ["silent-downgrade"])) + [i.key for i in exchange],
@@ -126,6 +144,19 @@ def _at_endpoint(address, rows, items, contradictions):
         step("certificate", cert.file, f"Replace the {cert.key_identity.name.removesuffix(' key')} certificate {cert.file} with an ML-DSA one",
              where=[cert.file], needs=waits, note=f"It expires on {cert.not_after:%d %b %Y}, which is a natural moment for the change",
              closes=[i.key for i in items if i.service in services and cert.file in i.where])
+    keys = {f.identity for x in results for f in x.also if f.identity.function == "signature"}
+    weak = {i for i in keys if i.quantum_vulnerable}
+    if weak:            # a server can show several host keys, and each client takes one it knows
+        services = sorted({r.service or f"(unmatched) {address}" for r in routes})
+        named = ", ".join(sorted(i.name.removesuffix(" signature") for i in weak))
+        waits = [] if weak != keys else [step("certificate", f"hostkey-add|{address}", f"Add an {HOST_KEY} host key at {address}, and keep the old one",
+                                              where=[address], note="Needs OpenSSH 10.6 or later on that server")]
+        waits += [learn] if learn else []
+        waits += [step("client", f"{o.client.name}|hostkey", f"Update {o.client.name} so that it accepts {HOST_KEY} host keys")
+                  for o in connected if not o.client.checks_ml_dsa]
+        step("certificate", f"hostkey-close|{address}", f"Remove the old host key ({named}) at {address}", where=[address], needs=waits,
+             note="Every client has to learn the new key first",
+             closes=[i.key for i in items if i.service in services and i.identity in weak and "code" not in i.views and "certificate" not in i.views])
     return steps, places
 
 

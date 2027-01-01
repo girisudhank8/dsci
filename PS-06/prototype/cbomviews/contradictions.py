@@ -11,6 +11,7 @@ migration. It becomes a `hidden-fallback` if the configuration does not admit it
 from dataclasses import dataclass, field
 
 from .endpoint_tls import FFDHE, RSA_TRANSPORT
+from .model import PROTOCOLS
 
 
 @dataclass
@@ -55,7 +56,7 @@ def _declared(accepted, server, deciding):
     return "yes" if accepted.identity in {g.identity for g in deciding.groups} else "no"
 
 
-def _downgraded(base, standard, groups, outcomes):
+def _downgraded(base, standard, groups, outcomes, protocol):
     """Both sides support post-quantum, and the server still picks classical. Listing the accepted groups cannot show this."""
     shared = {f.identity for f in standard}
     outcomes = [o for o in outcomes if o.result != "unclear"]
@@ -65,7 +66,9 @@ def _downgraded(base, standard, groups, outcomes):
     hesitant = [o.client.name for o in hit if o.client.classical_first]
     wanted, got = _names(set().union(*(o.client.offers & shared for o in hit))), _names({o.identity for o in hit})
     one = len(hit) == 1
-    if len(hesitant) == len(hit):
+    if protocol == "SSH":
+        fix = f"{', '.join(hesitant)} asks for classical first, and in SSH the client's order decides. Change KexAlgorithms on that client"
+    elif len(hesitant) == len(hit):
         fix = (f"{', '.join(hesitant)} asks for classical first. Change that client, or let the server insist: write "
                "post-quantum/classical with '/' between them, let the server's order win, and use OpenSSL 3.5 or later")
     elif groups and groups[0].identity.post_quantum:
@@ -78,12 +81,12 @@ def _downgraded(base, standard, groups, outcomes):
         [_says(standard[0])] + [f"{o.client.name} offers {_names(o.client.offers & shared)} and gets {_names([o.identity])}" for o in hit], fix)]
 
 
-def _closing_order(outcomes, standard, steps):
+def _closing_order(outcomes, strong, steps):
     """How to turn classical off without locking anyone out, as far as the recorded clients tell."""
     steps = ", ".join(steps)
     if not outcomes:
         return f"Once every client supports post-quantum: {steps}"
-    shared = {f.identity for f in standard}
+    shared = {f.identity for f in strong}
     behind = [o.client.name for o in outcomes if o.result != "refused" and not o.client.offers & shared]    # refused: nothing to lose
     if behind:
         return f"First update {', '.join(behind)}, which would lose access. Then {steps}"
@@ -97,7 +100,7 @@ def on_route(route, code, result):
     nginx picks the groups in the default server, before it knows which site the client wants
     (measured in arXiv 2609.07849; the nginx manual does not say so). Protocol versions do
     follow the site, with OpenSSL 1.1.1 or later."""
-    server, found = route.server, []
+    server, found, words = route.server, [], PROTOCOLS[result.protocol]
     deciding = route.governor or server
     base = (route.service, route.endpoint)
     accepted = {f.identity for f in result.accepted}
@@ -124,14 +127,14 @@ def on_route(route, code, result):
             steps.append("turn off TLSv1.2" + (f" ({server.protocols_at})" if server else ""))
             if server and "TLSv1.2" in server.protocols:
                 evidence.append(f"{server.protocols_at} allows TLSv1.2, which has no post-quantum key exchange")
-        if any(f.symbol.startswith("TLSv1.3") for f in classical):
+        if any(not f.symbol.startswith("TLSv1.2") for f in classical):
             steps.append("remove the classical groups" + (f" ({groups[0].where})" if groups else ""))
         evidence += [f"{o.client.name} gets {_names([o.identity])}" for o in result.clients if o.result == "classical"]
         found.append(Contradiction(
             "open-fallback" if declared == "yes" else "hidden-fallback", *base, f"accepts post-quantum but also {_names([f.identity for f in classical])}",
-            evidence, _closing_order(result.clients, standard, steps), declared))
+            evidence, _closing_order(result.clients, pq, steps), declared))
     if standard:
-        found += _downgraded(base, standard, groups, result.clients)
+        found += _downgraded(base, standard, groups, result.clients, result.protocol)
 
     if refused_wanted and not standard:
         moved = [f for f in refused_wanted if f.evidence == "misplaced"]
@@ -141,12 +144,11 @@ def on_route(route, code, result):
             fix = (f"Change the default server, not this site: set the post-quantum group at "
                    f"{groups[0].where if groups else deciding.where}. This affects every site on {route.endpoint}")
         elif any(f.view == "config" for f in refused_wanted):
-            fix = (f"The running server does not follow {groups[0].where}. Reload it, check that its OpenSSL is 3.5 "
-                   "or later, and check for another TLS terminator in front")
+            fix = f"The running server does not follow {groups[0].where}. {words.restart}"
         elif groups:
             fix = f"Fix the proxy, not the application: add a post-quantum group at {groups[0].where}"
         elif server:
-            fix = f"Set ssl_ecdh_curve in {server.where}, and check that its OpenSSL is 3.5 or later"
+            fix = f"Set {words.setting} in {server.where}. It needs {words.needs}"
         else:
             fix = "The application asks for it but the running process refuses: check its OpenSSL version"
         found.append(Contradiction(

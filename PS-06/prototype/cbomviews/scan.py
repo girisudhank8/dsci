@@ -8,7 +8,9 @@ from pathlib import Path
 from . import clients as recorded
 from .certs import read_certificate
 from .config_nginx import scan_config
+from .config_ssh import scan_sshd_config
 from .contradictions import dormant, on_route
+from .endpoint_ssh import probe as probe_ssh
 from .endpoint_tls import NotInLab, check_lab_address, probe
 from .link import Service, link
 from .model import Finding
@@ -21,6 +23,7 @@ class EstateError(Exception):
     """A mistake in estate.toml, explained for the person who wrote it."""
 
 
+SSH = "ssh://"
 PLAN_FIELDS = ("quantum_early", "quantum_late", "critical_infrastructure")
 
 
@@ -58,13 +61,13 @@ def load_estate(path):
     for s in estate.get("services", []):
         if set(s.get("clients", [])) - known:
             raise EstateError(f"service {s['name']}: {', '.join(sorted(set(s['clients']) - known))} is not among the recorded clients")
-    for c in estate.get("configs", []):
+    for c in estate.get("configs", []) + estate.get("ssh_configs", []):
         if not (path.parent / c).is_file():
             raise EstateError(f"configuration file {c} does not exist")
     for e in estate.get("endpoints", []):
-        host, _, port = e.rpartition(":")
+        host, _, port = e.removeprefix(SSH).rpartition(":")
         if not port.isdigit():
-            raise EstateError(f"endpoint {e}: write it as address:port")
+            raise EstateError(f"endpoint {e}: write it as address:port, or as ssh://address:port for an SSH server")
         try:
             check_lab_address(host, estate.get("lab", {}).get("allow", []))
         except ValueError as error:
@@ -105,15 +108,16 @@ def run_scan(path):
         info[name] = s
 
     servers = []
-    for c in estate.get("configs", []):
+    for c, read in [(c, scan_config) for c in estate.get("configs", [])] + [(c, scan_sshd_config) for c in estate.get("ssh_configs", [])]:
         file = root / c
-        config = scan_config(file.read_text(encoding="utf-8", errors="replace"), c, file.parent)
+        config = read(file.read_text(encoding="utf-8", errors="replace"), c, file.parent)
         for block in config.servers:
             block.folder = file.parent
         servers += config.servers
         gaps += config.gaps
 
-    links = link(services, servers, estate.get("endpoints", []))
+    endpoints = estate.get("endpoints", [])
+    links = link(services, servers, [e.removeprefix(SSH) for e in endpoints], {e.removeprefix(SSH) for e in endpoints if e.startswith(SSH)})
     gaps += links.gaps
     evidence, contradictions, certificates, cert_days, answers = dict(code), [], {}, {}, {}
     served, seen = [], []                           # per route: certificate fingerprints; the route and its answer
@@ -123,7 +127,7 @@ def run_scan(path):
     for route in links.routes:
         if (route.endpoint, route.sni) not in probed:
             host, _, port = route.endpoint.rpartition(":")
-            result = probe(host, int(port), route.sni, allow)
+            result = probe_ssh(host, int(port), allow) if route.protocol == "SSH" else probe(host, int(port), route.sni, allow)
             probed[route.endpoint, route.sni] = result
             gaps += result.inconclusive
         result = _with_clients(probed[route.endpoint, route.sni], route, clients, info.get(route.service, {}).get("clients"), allow, gaps)
@@ -133,7 +137,7 @@ def run_scan(path):
         owner = route.service or f"(unmatched) {route.endpoint}"
         facts.setdefault(owner, Facts())
         found = list(_in_effect(route) or [])
-        found += result.accepted
+        found += result.accepted + result.also + (route.server.also if route.server else [])
         served.append([])
         for shown in route.server.certificates if route.server else []:
             cert = read_certificate(route.server.folder / shown, shown)
@@ -170,7 +174,7 @@ def run_scan(path):
                       "critical_infrastructure": plans.get(n, plan).critical_infrastructure,
                       "endpoints": sorted({r.endpoint for r in links.routes if r.service == n}),
                       "assets": sorted({f.identity.name for f in evidence.get(n, [])})} for n in facts],
-        "routes": [{"endpoint": r.endpoint, "sni": r.sni, "service": r.service,
+        "routes": [{"endpoint": r.endpoint, "protocol": r.protocol, "sni": r.sni, "service": r.service,
                     "config": r.server.where if r.server else None, "basis": list(r.basis),
                     "governed_by": r.governor.where if r.governor else None, "certificates": c,
                     "code_asks": _names(f for f in code.get(r.service, []) if f.role == "server"),
@@ -178,7 +182,7 @@ def run_scan(path):
                     "config_ignored": _names(_ignored(r)), "accepts": _names(x.accepted),
                     "clients": [{"client": o.client.name, "result": o.result, "group": o.identity.name if o.identity else None,
                                  "detail": o.detail} for o in x.clients]} for (r, x), c in zip(seen, served)],
-        "clients": [{"name": c.name, "offers": sorted(i.name for i in c.offers), "checks_ml_dsa": c.checks_ml_dsa,
+        "clients": [{"name": c.name, "protocol": c.protocol, "offers": sorted(i.name for i in c.offers), "checks_ml_dsa": c.checks_ml_dsa,
                      "post_quantum": any(i.post_quantum for i in c.offers)} for c in clients],
         "endpoints": answers,
         "items": [{"key": i.key, "service": i.service, "name": i.identity.name, "queue": i.queue, "tier": i.tier,
@@ -217,7 +221,9 @@ def _ignored(route):
 
 def _with_clients(result, route, clients, used, allow, gaps):
     """Add what each recorded client gets. `used` limits it to the clients this service really has."""
-    asked = [c for c in clients if used is None or c.name in used] if result.accepted else []
+    asked = [c for c in clients if c.protocol == route.protocol and (used is None or c.name in used)] if result.accepted else []
+    if route.protocol == "SSH":
+        return replace(result, clients=[recorded.agree(c, result) for c in asked])
     host, _, port = route.endpoint.rpartition(":")
     with ThreadPoolExecutor(4) as pool:
         got = list(pool.map(lambda c: recorded.replay(c, host, int(port), route.sni, allow), asked))
