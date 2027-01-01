@@ -46,6 +46,14 @@ def test_a_change_is_judged_by_what_clients_get(version, server, capsys, tmp_pat
     assert words in capsys.readouterr().out and words in (tmp_path / "summary.md").read_text(encoding="utf-8")
 
 
+def test_github_shows_the_reason_on_the_run_page(version, server, capsys, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    ci.main([str(version("old", "X25519MLKEM768:X25519")), str(version("new", "X25519MLKEM768"))])
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("::")]
+    assert "::error title=Client cut off::java-26 can no longer connect to shop (127.0.0.1:18481)" in lines
+    assert lines[-1].startswith("::notice title=Result::Post-quantum connections: ")
+
+
 def test_the_first_version_has_nothing_to_compare_with(version, server, capsys, tmp_path):
     assert ci.main([str(tmp_path / "missing"), str(version("new", "X25519"))]) == 0
     assert "first version" in capsys.readouterr().out
