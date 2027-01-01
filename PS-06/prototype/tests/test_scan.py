@@ -415,3 +415,46 @@ def test_a_request_and_the_certificate_it_made_are_one_step(on_kubernetes):
     s = run_scan(on_kubernetes)
     assert [x["where"] for x in s["steps"] if x["kind"] == "certificate"] == [["deploy/pay.yaml:18"]]
     assert next(i for i in s["items"] if i["service"] == "pay" and i["name"] == "RSA-2048 key")["where"][:1]
+
+
+@pytest.fixture
+def in_an_image(estate, certificate, tmp_path):
+    from lab.images import package, write_image
+    path, port = estate("X25519", "X25519")
+    write_image(tmp_path / "proxy.tar", [
+        ("FROM debian:12", {"var/lib/dpkg/status": package("3.0.17-1")}),
+        ("COPY nginx.conf", {"etc/nginx/nginx.conf": "http { server { listen 443 ssl; ssl_protocols TLSv1.3; ssl_certificate a.pem; ssl_ecdh_curve X25519MLKEM768:X25519;"
+                                                     " location / { proxy_pass http://pay:5001; } } }", "etc/nginx/a.pem": certificate[0].read_bytes()}),
+        ("COPY key", {"etc/nginx/a.key": certificate[1].read_bytes()})])
+    path.write_text(path.read_text().replace('configs = ["nginx.conf"]', 'images = ["proxy.tar"]') + f'[addresses]\n"proxy.tar:443" = "127.0.0.1:{port}"\n')
+    return path
+
+
+def test_an_image_is_compared_with_the_live_endpoint(in_an_image, tmp_path, certificate):
+    assert main(["scan", str(in_an_image), "--out", str(tmp_path / "out")]) == 0
+    s = json.loads((tmp_path / "out" / "scan.json").read_text())
+    (r,), (c,), (i,) = s["routes"], s["contradictions"], s["images"]
+    assert r["service"] == "pay" and r["config"] == "proxy.tar!/etc/nginx/nginx.conf:1" and r["library"] == "OpenSSL 3.0.17"
+    assert c["type"] == "blocked-upgrade" and "OpenSSL 3.0.17" in c["fix"]
+    assert i["layers"][0] == "FROM debian:12" and i["libraries"] == [{"name": "OpenSSL", "version": "3.0.17", "file": "proxy.tar!/var/lib/dpkg/status", "layer": 1, "post_quantum": False}]
+    assert i["certificates"] == [{"file": "proxy.tar!/etc/nginx/a.pem", "layer": 2, "fingerprint": s["certificates"][0]["fingerprint"]}]
+    assert any("private key is stored in layer 3" in g for g in s["gaps"]) and {x["kind"] for x in s["steps"]} >= {"library", "allow"}
+    bom = (tmp_path / "out" / "cbom.json").read_text()
+    assert JsonStrictValidator(SchemaVersion.V1_7).validate_str(bom) is None
+    library = next(x for x in json.loads(bom)["components"] if x["type"] == "library" and x["name"] == "OpenSSL")
+    assert library["version"] == "3.0.17" and library["evidence"]["occurrences"][0]["location"] == "proxy.tar!/var/lib/dpkg/status"
+    for file in (tmp_path / "out").iterdir():
+        assert certificate[1].read_text().splitlines()[2] not in file.read_text(encoding="utf-8")
+
+
+def test_an_image_that_is_missing_is_explained(tmp_path, capsys):
+    (tmp_path / "estate.toml").write_text('images = ["gone.tar"]\n')
+    assert main(["scan", str(tmp_path / "estate.toml")]) == 2 and "gone.tar" in capsys.readouterr().err
+
+
+def test_nginx_text_in_a_configmap_with_a_mounted_certificate(estate, tmp_path):
+    path, port = estate("X25519", "X25519")
+    (tmp_path / "c.yaml").write_text("kind: ConfigMap\nmetadata: {name: x}\ndata:\n  a.conf: |\n    server {\n      " +
+                                     f"listen {port} ssl; ssl_certificate /run/a.pem; ssl_ecdh_curve X25519;\n" + "      location / { proxy_pass http://pay:5001; }\n    }\n")
+    path.write_text(path.read_text().replace('configs = ["nginx.conf"]', 'infrastructure = ["c.yaml"]'))
+    assert any("/run/a.pem" in g for g in run_scan(path)["gaps"])

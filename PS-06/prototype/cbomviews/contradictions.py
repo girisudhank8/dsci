@@ -11,7 +11,7 @@ migration. It becomes a `hidden-fallback` if the configuration does not admit it
 from dataclasses import dataclass, field
 
 from .endpoint_tls import FFDHE, RSA_TRANSPORT
-from .model import words_for
+from .model import too_old, words_for
 
 
 @dataclass
@@ -157,10 +157,17 @@ def on_route(route, code, result):
             fix = f"Set {words.setting} in {server.where}. It needs {words.needs}"
         else:
             fix = "The application asks for it but the running process refuses: check its OpenSSL version"
+        old = too_old(deciding)
+        if old:             # both measured on real servers: an unknown name in the list makes the whole file invalid
+            listed = [f for f in groups if f.identity.post_quantum]
+            fix = f"{old.update}. " + ("With the old library, " if listed else f"Then: {fix}. Not the other way round, because with the old library ") + (
+                "sshd does not start with a list that names it" if result.protocol == "SSH" else
+                "nginx rejects a list that names it: a reload changes nothing, and after a stop it does not start again")
         found.append(Contradiction(
             "blocked-upgrade", *base, f"{_names([f.identity for f in refused_wanted])} is requested but refused",
             [_says(f) for f in refused_wanted] + [_says(f) for f in result.accepted] +
-            [f"{result.address} refuses {_names([f.identity for f in refused_wanted])}"], fix))
+            [f"{result.address} refuses {_names([f.identity for f in refused_wanted])}"] +
+            ([f"{old.file} has {old.label}, which has no ML-KEM"] if old else []), fix))
 
     drifted = _drift(server, deciding, result, accepted)
     if drifted and not undeclared_fallback and not (refused_wanted and not standard):

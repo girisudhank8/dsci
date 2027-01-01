@@ -15,6 +15,7 @@ from .config_ssh import scan_sshd_config
 from .contradictions import dormant, on_route
 from .endpoint_ssh import probe as probe_ssh
 from .endpoint_tls import NotInLab, check_lab_address, probe
+from .image import read_image
 from .keystore import NAMES, read_keystore
 from .link import Service, link
 from .model import Finding
@@ -48,6 +49,9 @@ def load_estate(path):
             raise EstateError("every [[services]] entry needs a name")
         if "source" in s and not (path.parent / s["source"]).is_dir():
             raise EstateError(f"service {s['name']}: source folder {s['source']} does not exist")
+        for i in s.get("images", []):
+            if not (path.parent / i).is_file():
+                raise EstateError(f"service {s['name']}: image {i} does not exist")
         for k in s.get("keystores", []):
             if not (path.parent / k).is_file():
                 raise EstateError(f"service {s['name']}: keystore {k} does not exist")
@@ -71,6 +75,9 @@ def load_estate(path):
     for c in estate.get("configs", []) + estate.get("ssh_configs", []):
         if not (path.parent / c).is_file():
             raise EstateError(f"configuration file {c} does not exist")
+    for i in estate.get("images", []):
+        if not (path.parent / i).is_file():
+            raise EstateError(f"image {i} does not exist")
     for c in estate.get("infrastructure", []):
         if not (path.parent / c).exists():
             raise EstateError(f"infrastructure file or folder {c} does not exist")
@@ -137,7 +144,16 @@ def run_scan(path):
             block.folder = file.parent
         servers += config.servers
         gaps += config.gaps
-    infrastructure = read_infrastructure([root / c for c in estate.get("infrastructure", [])], root, estate.get("addresses", {}))
+    addresses, images = dict(estate.get("addresses", {})), []
+    owners = {i: None for i in estate.get("images", [])} | {i: s["name"] for s in estate.get("services", []) for i in s.get("images", [])}
+    with ThreadPoolExecutor(4) as pool:
+        images += pool.map(lambda i: read_image(root / i, i, addresses), owners)
+    for image in images:
+        servers += image.servers
+        gaps += image.gaps
+        stores += [(owners[image.file] or f"(unmatched) {image.file}", k) for k in image.keystores]
+        addresses = {n: a for n, a in addresses.items() if n not in image.used}
+    infrastructure = read_infrastructure([root / c for c in estate.get("infrastructure", [])], root, addresses)
     servers += infrastructure.servers
     gaps += infrastructure.gaps
 
@@ -169,7 +185,10 @@ def run_scan(path):
         found += result.accepted + result.also + (route.server.also if route.server else [])
         served.append([])
         for shown in route.server.certificates if route.server else []:
-            cert, shown = (shown, shown.file) if isinstance(shown, Certificate) else (read_certificate(route.server.folder / shown, shown), shown)
+            if isinstance(shown, Certificate):
+                cert, shown = shown, shown.file
+            else:
+                cert = read_certificate(route.server.folder / shown, shown) if route.server.folder else None
             if cert is None:
                 gaps.append(f"{route.server.where}: certificate {shown} could not be read")
                 continue
@@ -196,6 +215,9 @@ def run_scan(path):
     for cert in (e.certificate for _, s in stores for e in s.entries if e.certificate):
         certificates.setdefault(cert.fingerprint, cert)
         places.setdefault(cert.fingerprint, []).append(cert.file)
+    for cert in (c for i in images for c in i.certificates):
+        certificates.setdefault(cert.fingerprint, cert)
+        places.setdefault(cert.fingerprint, []).append(cert.file)
     for name, found in code.items():
         contradictions += dormant(name, found)
 
@@ -217,7 +239,8 @@ def run_scan(path):
                       "endpoints": sorted({r.endpoint for r in links.routes if r.service == n}),
                       "assets": sorted({f.identity.name for f in evidence.get(n, [])})} for n in facts],
         "routes": [{"endpoint": r.endpoint, "protocol": r.protocol, "sni": r.sni, "service": r.service,
-                    "config": r.server.where if r.server else None, "basis": list(r.basis),
+                    "config": r.server.where if r.server else None,
+                    "library": (r.governor or r.server).library.label if r.server and (r.governor or r.server).library else None, "basis": list(r.basis),
                     "governed_by": r.governor.where if r.governor else None, "certificates": c,
                     "code_asks": _names(f for f in code.get(r.service, []) if f.role == "server"),
                     "config_allows": _names(_in_effect(r)) if _in_effect(r) is not None else None,
@@ -245,6 +268,9 @@ def run_scan(path):
                                     "fingerprint": e.certificate.fingerprint if e.certificate else None,
                                     "not_after": e.certificate.not_after.isoformat() if e.certificate else None} for e in s.entries]}
                       for name, s in stores],
+        "images": [{"file": i.file, "service": owners[i.file], "tags": i.tags, "layers": i.layers, "trusted_roots": i.trusted,
+                    "libraries": [{"name": x.name, "version": x.version, "file": x.file, "layer": x.layer, "post_quantum": x.post_quantum} for x in i.libraries],
+                    "certificates": [{"file": c.file, "layer": i.layer_of(c.file), "fingerprint": c.fingerprint} for c in i.certificates]} for i in images],
         "gaps": list(dict.fromkeys(gaps)),
     }
 

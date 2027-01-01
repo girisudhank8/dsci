@@ -1,4 +1,5 @@
 """Read TLS settings from nginx configuration, with the line each one came from."""
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,8 @@ class ServerBlock:
     policy: str | None = None                           # AWS: the named policy that stands for the group list
     better_policy: str | None = None                    # AWS: the nearest post-quantum policy
     better_groups: list = field(default_factory=list)   # AWS: what that policy offers
+    library: object = None                              # image.Library this server runs on, if it comes from an image
+    folder: object = None                               # where its certificate files are
     names_in_order: list = field(default_factory=list)  # SSH: KexAlgorithms exactly as written
 
     @property
@@ -84,22 +87,37 @@ def _parse(tokens, file, gaps, depth=0):
     return out
 
 
-def _expand(directives, folder, gaps):
+class Folder:
+    """Finds the files that an include line names. Only files below this folder are read."""
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def find(self, pattern):
+        if not pattern or pattern[0] in "/\\" or Path(pattern).is_absolute():
+            return
+        for f in sorted(self.path.glob(pattern)):
+            if f.is_file() and f.resolve().is_relative_to(self.path.resolve()):
+                yield Path(os.path.normpath(f)).relative_to(os.path.normpath(self.path)).as_posix(), f.read_text(encoding="utf-8", errors="replace")
+
+
+def as_folder(folder):
+    return folder if folder is None or hasattr(folder, "find") else Folder(folder)
+
+
+def _expand(directives, folder, gaps, depth=0):
     """Replace include lines with the files they name."""
     out = []
     for d in directives:
         if d.name == "include" and d.args:
             pattern = d.args[0]
-            files = sorted(Path(folder).glob(pattern)) if folder and not Path(pattern).is_absolute() else []
+            files = list(folder.find(pattern)) if folder and depth < 16 else []
             if not files and not pattern.endswith("mime.types"):
                 gaps.append(f"{d.file}:{d.line}: include {pattern} was not followed")
-            for f in files:
-                shown = f.relative_to(folder).as_posix()
-                inner = _parse(_tokens(f.read_text(encoding="utf-8", errors="replace")), shown, gaps)
-                out += _expand(inner, folder, gaps)
+            for shown, text in files:
+                out += _expand(_parse(_tokens(text), shown, gaps), folder, gaps, depth + 1)
         else:
             if d.block is not None:
-                d.block = _expand(d.block, folder, gaps)
+                d.block = _expand(d.block, folder, gaps, depth)
             out.append(d)
     return out
 
@@ -174,7 +192,7 @@ def _server(d, inherited, upstreams, gaps):
 
 def scan_config(text, file, folder=None):
     result = ConfigResult()
-    top = _expand(_parse(_tokens(text), file, result.gaps), folder, result.gaps)
+    top = _expand(_parse(_tokens(text), file, result.gaps), as_folder(folder), result.gaps)
     for http in [d for d in top if d.name == "http" and d.block is not None] or [_Directive("http", [], file, 1, top)]:
         upstreams = {}
         for d in http.block:

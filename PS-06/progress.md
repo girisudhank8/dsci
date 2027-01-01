@@ -12,7 +12,7 @@ Last updated: 1 January 2027
 |---|---|---|
 | Source code in three languages | Working | Python, Java and Go. Go has only been tried on our own small files, not on a real project |
 | Compiled binaries | Not started | |
-| Container images | Not started | |
+| Container images | Working | Reads files written by `docker save`. Lists crypto libraries, certificates, keystores and nginx and SSH settings, each with its layer. Matched Debian's own package list for the official `nginx:1.30` and `postgres:18` images. RPM-based images are a gap, and program code inside images is not read |
 | Configuration files | Partly | nginx and OpenSSH |
 | Infrastructure-as-code files | Working | Kubernetes (ingress-nginx, Traefik, Envoy Gateway, cert-manager) and Terraform (AWS load balancers, keys on AWS, Azure and Google). Tested only on our own files. Helm templates and other load balancers are named as gaps |
 | Live TLS endpoints | Working | Tested on local OpenSSL servers, not on real nginx |
@@ -28,22 +28,24 @@ Last updated: 1 January 2027
 | Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
 | Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 10. Partly: 4. Not started: 3.**
+**Working: 11. Partly: 4. Not started: 2.**
 
 ## Extra features, beyond the problem statement
 
 - Shows what each of eight recorded clients gets, over TLS or SSH
 - Finds servers that accept post-quantum but still give clients classical encryption
 - Names the nginx line that really decides when several sites share a port
+- Says when the library is too old for post-quantum, and puts its update first. Measured on real nginx and real `sshd`: with an unknown group in the list, neither starts
+- Notices private keys in an image, including keys that a later layer deleted
 - Orders the changes, and fails the build if one locks a client out
 
 ## Lab results, 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 612 passed |
-| Planted findings detected | 15 of 15, no false alarms |
-| Post-quantum connections, before and after the plan's first steps | 14, then 49, of 98 |
+| Automated tests | 644 passed |
+| Planted findings detected | 16 of 16, no false alarms |
+| Post-quantum connections, before and after the plan's first steps | 14, then 52, of 104 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
 | Clients cut off by those first steps | 0 |
 | Calls found in 9 real Python packages, compared with CBOMkit | 42 of 56, CBOMkit 27 of 56, neither with a wrong report |
@@ -52,7 +54,7 @@ One author made the lab, the answers and the rules. This shows that the idea wor
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are container images.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is real nginx in place of the test servers.
 
 ## For the team
 
@@ -79,3 +81,4 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 1 January 2027 | Compared with CBOMkit on the lab and on 23 real packages. It showed gaps in our Python scanner, now fixed |
 | 1 January 2027 | Added Go and keystores |
 | 1 January 2027 | Added Kubernetes and Terraform files. Checking the result showed backlog items without a step in the plan; every item now has one |
+| 1 January 2027 | Added container images. The official `postgres:18` image turned out to hold a private key (Debian's placeholder for localhost) |

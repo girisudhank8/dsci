@@ -232,3 +232,20 @@ def test_an_aws_post_quantum_policy_is_an_open_fallback_with_no_policy_to_close_
     both = infra('resource "aws_lb_listener" "l" {\n protocol = "TLS"\n ssl_policy = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"\n}\n', "aws_lb_listener.l")
     (c,) = [c for c in find(both, endpoint(["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "X25519"])) if c.type == "open-fallback"]
     assert "once AWS offers one" in c.fix
+
+
+def old_image(version="3.0.17", curve="ssl_ecdh_curve X25519MLKEM768:X25519;"):
+    from cbomviews.image import Library
+    s = scan_config(f"server {{ listen 8443 ssl; ssl_protocols TLSv1.3; {curve} }}", "a.tar!/etc/nginx/nginx.conf").servers[0]
+    s.library = Library("OpenSSL", version, "a.tar!/var/lib/dpkg/status", 1, version >= "3.5")
+    return s
+
+
+def test_an_old_library_is_named_as_the_reason_and_reloading_is_not_advised():
+    (c,) = [c for c in find(old_image(), endpoint(["X25519"])) if c.type == "blocked-upgrade"]
+    assert "OpenSSL 3.0.17" in c.fix and "3.5 or later" in c.fix and "does not start" in c.fix and "Reload" not in c.fix
+    assert any("a.tar!/var/lib/dpkg/status has OpenSSL 3.0.17" in e for e in c.evidence)
+    (c,) = [c for c in find(old_image(curve="ssl_ecdh_curve X25519;"), endpoint(["X25519"]), code(PQ_CODE)) if c.type == "blocked-upgrade"]
+    assert "Then: Fix the proxy" in c.fix and "Not the other way round" in c.fix
+    (c,) = [c for c in find(old_image("3.5.10"), endpoint(["X25519"])) if c.type == "blocked-upgrade"]
+    assert "Reload" in c.fix

@@ -4,6 +4,7 @@
 configs = ["nginx.conf"]
 ssh_configs = ["ssh/transfer.conf", "ssh/bastion.conf", "ssh/vault.conf", "ssh/legacy.conf"]
 infrastructure = ["infra"]         # Kubernetes and Terraform files
+images = ["images/proxy.tar"]      # saved with: docker save NAME -o FILE
 endpoints = [
   "127.0.0.1:18441",
   "127.0.0.1:18442",
@@ -20,6 +21,7 @@ endpoints = [
   "127.0.0.1:18453",
   "127.0.0.1:18454",
   "127.0.0.1:18455",
+  "127.0.0.1:18456",
   "ssh://127.0.0.1:18461",
   "ssh://127.0.0.1:18462",
   "ssh://127.0.0.1:18463",
@@ -44,10 +46,11 @@ quantum_early = 2030
 quantum_late = 2035
 critical_infrastructure = false     # true uses India's earlier dates; a service can also set it for itself
 
-# Kubernetes and Terraform files never say at which address a service is reached, so the owner does.
+# Kubernetes files, Terraform files and images never say at which address a service is reached, so the owner does.
 [addresses]
 "Ingress/permits" = "127.0.0.1:18454"
 "aws_lb_listener.forms" = "127.0.0.1:18455"
+"images/proxy.tar:443" = "127.0.0.1:18456"
 
 [[services]]
 name = "payments"
@@ -193,6 +196,15 @@ source = "apps/forms"
 data_class = "application forms"
 shelf_life_years = 5
 trust_years = 1
+criticality = "medium"
+exposure = "internet"
+
+[[services]]
+name = "licences"
+source = "apps/licences"
+data_class = "licence applications"
+shelf_life_years = 10
+trust_years = 5
 criticality = "medium"
 exposure = "internet"
 

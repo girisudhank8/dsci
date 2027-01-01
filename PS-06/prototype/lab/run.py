@@ -25,6 +25,8 @@ from cbomviews.config_infra import read_infrastructure
 from cbomviews.config_nginx import scan_config
 from cbomviews.config_ssh import scan_sshd_config
 from cbomviews.identity import group_name, ssh_identities
+from cbomviews.image import read_image
+from lab.images import package, write_image
 from lab.keystores import PASSWORD_ENV, write_jks, write_pkcs12
 from lab.ssh_server import SshServer, find_clients, find_sshd, really_gets
 from lab.tls_server import LabServer, find_openssl, make_certificate
@@ -64,9 +66,26 @@ def check(scan, expected):
     return problems
 
 
+def build_proxy(estate, groups, openssl):
+    """The image of the licences proxy. The "key" is only a label around rubbish, added in one layer and deleted in the next."""
+    mark = "-----{} PRIVATE KEY-----"
+    site = ("server {\n  listen 443 ssl;\n  server_name licences.lab;\n  ssl_protocols TLSv1.3;\n  ssl_certificate certs/licences.pem;\n"
+            f"  ssl_ecdh_curve {groups};\n  location / {{ proxy_pass http://licences:15017; }}\n}}\n")
+    write_image(estate / "images" / "proxy.tar", [
+        ("FROM debian:bookworm-slim", {"var/lib/dpkg/status": package(openssl + "-1")}),
+        ("COPY nginx /etc/nginx", {"etc/nginx/nginx.conf": "http {\n  include /etc/nginx/conf.d/*.conf;\n}\n", "etc/nginx/conf.d/licences.conf": site}),
+        ("COPY certs /etc/nginx/certs", {"etc/nginx/certs/licences.pem": (estate / "certs" / "licences.pem").read_bytes(),
+                                         "etc/nginx/certs/licences.key": "\n".join((mark.format("BEGIN"), "rubbish", mark.format("END")))}),
+        ("RUN rm /etc/nginx/certs/licences.key", {"etc/nginx/certs/.wh.licences.key": ""})], "registry.lab/proxy:2.1")
+
+
 def follow_plan(folder, steps):
-    """Write every group list the plan names into its file, exactly as given."""
-    for setting in sorted((s["setting"] for s in steps if s["setting"]), key=lambda x: -int(x["where"].rpartition(":")[2])):
+    """Write every group list the plan names into its file, exactly as given. An image is built again with the library the plan asks for."""
+    settings = [s["setting"] for s in steps if s["setting"]]
+    for s in [s for s in settings if ".tar!/" in s["where"]]:
+        assert any(x["kind"] == "library" for x in steps)
+        build_proxy(folder, s["groups"], "3.5.10")
+    for setting in sorted((s for s in settings if ".tar!/" not in s["where"]), key=lambda x: -int(x["where"].rpartition(":")[2])):
         file, _, n = setting["where"].rpartition(":")
         lines, n = (folder / file).read_text(encoding="utf-8").splitlines(), int(n)
         name, groups = setting["directive"], setting["groups"]
@@ -96,8 +115,8 @@ def confirm_ssh(scan, live):
 
 def configured_groups(estate, conf, port):
     """What a server that follows its file would use. In nginx.conf the first block on the port decides."""
-    addresses = tomllib.loads((estate / "estate.toml").read_text(encoding="utf-8"))["addresses"]
-    for s in read_infrastructure([estate / "infra"], estate, addresses).servers:
+    addresses, proxy = tomllib.loads((estate / "estate.toml").read_text(encoding="utf-8"))["addresses"], "images/proxy.tar"
+    for s in read_infrastructure([estate / "infra"], estate, addresses).servers + read_image(estate / proxy, proxy, addresses).servers:
         if s.listens[0][1] == port:
             return ":".join(group_name(g.identity) for g in s.groups)
     blocks = scan_config(conf.read_text(encoding="utf-8"), conf.name).servers
@@ -149,6 +168,7 @@ def run():
     os.environ[PASSWORD_ENV] = "for the lab only"
     write_jks(estate / "apps" / "claims" / "store" / "partners.jks", [(1, "signer", der("claims-signing")), (2, "partner", der("payments"))])
     write_pkcs12(estate / "stores" / "ledger.p12", certs["ledger"], "ledger")
+    build_proxy(estate, "X25519MLKEM768:X25519", "3.0.17")
     servers, conf = {}, estate / "nginx.conf"
 
     def serve(name, groups):

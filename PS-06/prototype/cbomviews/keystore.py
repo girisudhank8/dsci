@@ -52,10 +52,10 @@ class _Broken(Exception):
     pass
 
 
-def read_keystore(path, shown, password=None):
+def read_keystore(path, shown, password=None, data=None):
     store = Keystore(shown)
     try:
-        data = Path(path).read_bytes()
+        data = Path(path).read_bytes() if data is None else data
         if len(data) > MAX_BYTES:
             raise _Broken
         if data[:4] in (b"\xfe\xed\xfe\xed", b"\xce\xce\xce\xce"):

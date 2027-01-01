@@ -12,7 +12,7 @@ One file, `estate.toml`, written by the owner. It lists where the source, config
 
 | Step | Module | Does |
 |---|---|---|
-| Collect | `source_python`, `source_java`, `source_go`, `keystore`, `config_nginx`, `endpoint_tls`, `certs` | Each returns findings with file, line and kind of evidence |
+| Collect | `source_python`, `source_java`, `source_go`, `keystore`, `config_nginx`, `config_ssh`, `config_infra`, `image`, `endpoint_tls`, `endpoint_ssh`, `certs` | Each returns findings with file, line and kind of evidence |
 | Normalise | `identity` | Many names, one algorithm identity |
 | Link | `link` | App port = proxy target, proxy listen port = endpoint. If two answers fit, it reports a gap and does not guess |
 | Ask as a client | `clients` | Sends the recorded first message of each real client and reads which group the server picks. No handshake is completed |

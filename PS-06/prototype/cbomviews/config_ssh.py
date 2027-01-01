@@ -1,8 +1,7 @@
 """Read sshd_config, with the line each setting came from. Host key files are never opened."""
 import shlex
-from pathlib import Path
 
-from .config_nginx import ConfigResult, ServerBlock
+from .config_nginx import ConfigResult, ServerBlock, as_folder
 from .identity import ssh_identities
 from .model import Finding
 
@@ -27,11 +26,11 @@ def _lines(text, file, folder, gaps, depth=0):
             yield key, values, file, n
             continue
         for pattern in values:
-            files = sorted(Path(folder).glob(pattern)) if folder and depth < 16 and not Path(pattern).is_absolute() and pattern[0] != "/" else []
+            files = list(folder.find(pattern)) if folder and depth < 16 else []
             if not files:
                 gaps.append(f"{file}:{n}: Include {pattern} was not followed")
-            for f in files:
-                yield from _lines(f.read_text(encoding="utf-8", errors="replace"), f.relative_to(folder).as_posix(), folder, gaps, depth + 1)
+            for shown, inner in files:
+                yield from _lines(inner, shown, folder, gaps, depth + 1)
 
 
 def _address(text):
@@ -46,7 +45,7 @@ def scan_sshd_config(text, file, folder=None):
     result = ConfigResult()
     block = ServerBlock(file, 1, protocol="SSH", protocols=[], protocols_at="")
     ports, addresses, seen = [], [], set()
-    for key, values, where, line in _lines(text, file, folder, result.gaps):
+    for key, values, where, line in _lines(text, file, as_folder(folder), result.gaps):
         value = "".join(values)
         if key == "port" and value.isdigit():
             ports.append(int(value))

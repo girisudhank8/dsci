@@ -252,3 +252,22 @@ def test_kubernetes_lists_are_written_in_the_words_of_the_controller():
     s = by_kind(steps(("a", block, result(["X25519", "P-256"], [JAVA]))))
     assert s["allow"].setting == {"where": "t.yaml:3", "directive": "curvePreferences", "groups": "X25519MLKEM768, CurveP256, X25519"}
     assert "Traefik" in s["allow"].note
+
+
+def test_the_library_is_updated_before_the_list_because_nginx_would_not_start():
+    from test_contradictions import old_image
+    for curve in ("ssl_ecdh_curve X25519;", "ssl_ecdh_curve X25519MLKEM768:X25519;"):
+        s = by_kind(steps(("a", old_image(curve=curve), result(["X25519"], [CHROME, JAVA]))))
+        assert s["library"].action.startswith("Update OpenSSL 3.0.17 in a.tar to 3.5 or later") and s["library"].wave == 1
+        assert s["allow"].needs == [s["library"].key] and s["library"].services == ["a"]
+        assert s["allow"].setting["groups"] == "X25519MLKEM768:X25519"
+    assert s["allow"].action.startswith("Start the server again")
+    assert "library" not in by_kind(steps(("a", old_image("3.5.10"), result(["X25519"], [CHROME]))))
+    assert "library" not in by_kind(steps(("a", old_image(), result(["X25519MLKEM768"], [CHROME]))))
+
+
+def test_one_image_behind_two_addresses_is_updated_once():
+    from test_contradictions import old_image
+    found = steps(("a", old_image(), result(["X25519"], [CHROME])), ("b", old_image(), result(["X25519"], [CHROME], at="127.0.0.1:8444")))
+    (s,) = [s for s in found if s.kind == "library"]
+    assert s.services == ["a", "b"] and s.unlocks == 2

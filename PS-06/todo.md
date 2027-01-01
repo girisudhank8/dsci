@@ -13,7 +13,7 @@ Item 1 was approved separately and is finished. Items 2 to 12 were approved on 1
 | 3 | **Go (done)**, the third source language | Planted Go services are found with file and line | B |
 | 4 | **Keystores (done)**: JKS and PKCS#12 | Type, size and fingerprint are listed, and no private key is ever read | None |
 | 5 | **Infrastructure files (done)**: Terraform and Kubernetes | TLS settings in them are compared with the live endpoint | None |
-| 6 | **Container images** | Certificates, configuration and crypto libraries are found inside an image, by layer | C |
+| 6 | **Container images (done)** | Certificates, configuration and crypto libraries are found inside an image, by layer | C |
 | 7 | **Real nginx** in place of the test servers | The rule about shared ports is confirmed on real nginx, or corrected | C |
 | 8 | **Binaries** for Linux and Windows | Linked crypto libraries and imported functions are found. Constants count only as weak evidence | D |
 | 9 | **Relationship graph**: add library to application, and a graph view | The graph is in the CBOM and on the dashboard | None |

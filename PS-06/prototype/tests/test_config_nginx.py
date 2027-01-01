@@ -126,3 +126,16 @@ def test_group_names_inside_ssl_ciphers_are_reported_as_having_no_effect():
 def test_ordinary_cipher_lists_are_fine():
     r = scan("server { listen 443 ssl; ssl_ecdh_curve X25519; ssl_ciphers HIGH:!aNULL:ECDHE-RSA-AES256-GCM-SHA384; }")
     assert r.servers[0].misplaced == [] and r.gaps == []
+
+
+def test_include_with_a_full_path_or_outside_the_folder_is_a_gap(tmp_path):
+    (tmp_path / "secret.conf").write_text("server { listen 1 ssl; }")
+    (tmp_path / "nginx").mkdir()
+    for pattern in ("/etc/nginx/conf.d/*.conf", "../secret.conf"):
+        r = scan_config(f"http {{ include {pattern}; }}", "nginx.conf", tmp_path / "nginx")
+        assert r.servers == [] and any("was not followed" in g for g in r.gaps)
+
+
+def test_a_file_that_includes_itself_ends(tmp_path):
+    (tmp_path / "a.conf").write_text("include a.conf;")
+    assert scan_config("include a.conf;", "nginx.conf", tmp_path).servers == []

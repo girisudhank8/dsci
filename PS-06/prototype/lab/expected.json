@@ -100,6 +100,13 @@
       "protocols": [
         "TLSv1.3"
       ]
+    },
+    "licences": {
+      "port": 18456,
+      "groups": "X25519:P-256",
+      "protocols": [
+        "TLSv1.3"
+      ]
     }
   },
   "contradictions": [
@@ -174,6 +181,12 @@
       "permits",
       "127.0.0.1:18454",
       null
+    ],
+    [
+      "blocked-upgrade",
+      "licences",
+      "127.0.0.1:18456",
+      null
     ]
   ],
   "traps": {
@@ -191,7 +204,8 @@
     "service billing",
     "apps/billing/main.py",
     "127.0.0.1:18450",
-    "ssl_ciphers lists X25519MLKEM768"
+    "ssl_ciphers lists X25519MLKEM768",
+    "was deleted from this image in layer 4, but layer 3 still holds it"
   ],
   "one_identity": {
     "service": "payments",
@@ -227,6 +241,7 @@
   },
   "fix_must_name": {
     "pension": "Change the default server",
+    "licences": "Update OpenSSL 3.0.17 in images/proxy.tar",
     "permits": "controller has loaded its ConfigMap",
     "grievance": "List the post-quantum group first"
   },

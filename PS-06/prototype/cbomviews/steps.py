@@ -3,6 +3,7 @@
 The backlog says what is urgent. This says what can be done first without
 cutting anyone off:
 
+    update a library that is too old  ->
     allow post-quantum beside the old choice  ->  update the clients that lag  ->  close the old choice
     issuer and clients can handle ML-DSA      ->  replace the certificate
 
@@ -13,11 +14,11 @@ from dataclasses import dataclass, field, replace
 
 from .clients import agree
 from .identity import group_identity, ssh_identities
-from .model import words_for
+from .model import too_old, words_for
 
 HYBRID = group_identity("X25519MLKEM768")
 HOST_KEY = "ssh-mldsa44-ed25519"
-KINDS = ("learn", "align", "allow", "client", "issuer", "close", "certificate", "code")
+KINDS = ("learn", "align", "library", "allow", "client", "issuer", "close", "certificate", "code")
 CODE_NOTES = {
     "signature": "First make sure everyone who checks these signatures accepts the new ones too",
     "key-exchange": "Keep the old choice beside it until the other side supports the new one",
@@ -73,6 +74,8 @@ def _allow(address, deciding, result, outcomes, standard, contradictions):
         if keep:
             who = f", because {', '.join(o.client.name for o in stranded)} would lose access" if stranded else ""
             action = f"Add {', '.join(map(words.call, keep))} to the list at {where}{who}. Then restart the server, so that it follows the list"
+        elif current[0] == new[0] and too_old(deciding):
+            action = f"Start the server again, so that it follows {where}"
         elif current[0] == new[0]:
             action = next((c.fix for c in contradictions if c.type in ("blocked-upgrade", "silent-downgrade")), f"Reload the server that uses {where}")
         else:
@@ -132,6 +135,9 @@ def _at_endpoint(address, rows, items, contradictions, copies):
     before = [k for k in (align,) if k]
     held_back = any(o.result == "classical" and o.client.offers & standard and not o.client.classical_first for o in outcomes)
     allowed = answered and (not standard or held_back)
+    if allowed and (old_library := too_old(deciding)):
+        before.append(step("library", f"{old_library.image}|{old_library.label}", old_library.update, where=[old_library.file],
+                           note="First, because a server with the old library refuses to start when its list names a post-quantum group"))
     if allowed:
         allow = _allow(address, deciding, results[0], outcomes, standard, here)
         allow.services, allow.needs, allow.closes = services, list(before), keys("blocked-upgrade", "silent-downgrade")

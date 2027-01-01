@@ -48,6 +48,12 @@ def words_for(server, protocol):
     return getattr(server, "words", None) or PROTOCOLS[protocol]
 
 
+def too_old(server):
+    """The library of this server, if we know that it cannot do ML-KEM."""
+    library = getattr(server, "library", None)
+    return library if library and library.post_quantum is False else None
+
+
 @dataclass
 class SourceResult:
     findings: list[Finding] = field(default_factory=list)

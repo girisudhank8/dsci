@@ -77,6 +77,19 @@ def to_cyclonedx(scan):
             *({"name": "cbomviews:keystore-entry", "value": f"{e['alias']}: {e['kind']}, {e['key'] or 'type not known'}"} for e in k["entries"])]})
         uses = {_ref("crypto", n) for n in k["protection"]} & known | {f"cert:{e['fingerprint'][:16]}" for e in k["entries"] if e["fingerprint"]}
         dependencies.append({"ref": ref, "dependsOn": sorted(uses)})
+    libraries = {}
+    for i in scan.get("images", []):
+        for x in i["libraries"]:
+            libraries.setdefault((x["name"], x["version"]), []).append(x)
+        components.append({"type": "container", "bom-ref": _ref("image", i["file"]), "name": i["tags"][0] if i["tags"] else i["file"],
+                           "properties": [{"name": "cbomviews:image-file", "value": i["file"]}]})
+        dependencies.append({"ref": _ref("image", i["file"]), "dependsOn": sorted(
+            {_ref("library", f"{x['name']}@{x['version']}") for x in i["libraries"]} | {f"cert:{c['fingerprint'][:16]}" for c in i["certificates"]})})
+    for (name, version), seen in libraries.items():
+        components.append({
+            "type": "library", "bom-ref": _ref("library", f"{name}@{version}"), "name": name, "version": version,
+            "properties": [{"name": "cbomviews:ml-kem", "value": {True: "yes", False: "no", None: "not known"}[seen[0]["post_quantum"]]}],
+            "evidence": {"occurrences": [{"location": x["file"], "additionalContext": f"image layer {x['layer']}"} for x in seen]}})
     services = []
     for s in scan["services"]:
         ref = _ref("service", s["name"])
