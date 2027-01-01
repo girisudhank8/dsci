@@ -1,4 +1,5 @@
 """Read the estate file, run every step, and return one plain dictionary."""
+import os
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -12,6 +13,7 @@ from .config_ssh import scan_sshd_config
 from .contradictions import dormant, on_route
 from .endpoint_ssh import probe as probe_ssh
 from .endpoint_tls import NotInLab, check_lab_address, probe
+from .keystore import NAMES, read_keystore
 from .link import Service, link
 from .model import Finding
 from .rank import CRITICALITY, EXPOSURE, WEIGHTS, Facts, Plan, confidence, rank
@@ -44,6 +46,9 @@ def load_estate(path):
             raise EstateError("every [[services]] entry needs a name")
         if "source" in s and not (path.parent / s["source"]).is_dir():
             raise EstateError(f"service {s['name']}: source folder {s['source']} does not exist")
+        for k in s.get("keystores", []):
+            if not (path.parent / k).is_file():
+                raise EstateError(f"service {s['name']}: keystore {k} does not exist")
         for field, allowed in (("criticality", CRITICALITY), ("exposure", EXPOSURE)):
             if s.get(field) is not None and s[field] not in allowed:
                 raise EstateError(f"service {s['name']}: {field} must be one of {', '.join(allowed)}")
@@ -94,13 +99,22 @@ def load_estate(path):
 
 def run_scan(path):
     estate, root = load_estate(path), Path(path).parent
-    gaps, code, services, facts, info = [], {}, [], {}, {}
+    gaps, code, services, facts, info, stores = [], {}, [], {}, {}, []
     for s in estate.get("services", []):
         name, listens = s["name"], []
         if "source" in s:
             source = scan_tree(root / s["source"], root)
             code[name], listens = source.findings, [(p, f"port in {s['source']}, line {n}") for p, n in source.listens]
             gaps += source.gaps
+        variable = s.get("keystore_password_env", "")
+        if variable and variable not in os.environ:
+            gaps.append(f"service {name}: the environment variable {variable} with the keystore password is not set")
+        named = [root / k for k in s.get("keystores", [])]
+        inside = [p for p in sorted((root / s["source"]).rglob("*")) if p.suffix.lower() in NAMES and p.is_file()] if "source" in s else []
+        for file in dict.fromkeys(named + inside):
+            store = read_keystore(file, file.relative_to(root).as_posix(), os.environ.get(variable))
+            stores.append((name, store))
+            gaps += store.gaps
         if "port" in s:
             listens = [(s["port"], "the owner's entry in estate.toml")]
         services.append(Service(name, listens, s.get("host")))
@@ -119,7 +133,11 @@ def run_scan(path):
     endpoints = estate.get("endpoints", [])
     links = link(services, servers, [e.removeprefix(SSH) for e in endpoints], {e.removeprefix(SSH) for e in endpoints if e.startswith(SSH)})
     gaps += links.gaps
-    evidence, contradictions, certificates, cert_days, answers = dict(code), [], {}, {}, {}
+    evidence = {n: list(code.get(n, [])) for n in facts if n in code}
+    for name, store in stores:
+        evidence.setdefault(name, []).extend(Finding("keystore", "present", i, store.file) for i in store.protection)
+    places = {}                                     # fingerprint -> every file that holds this certificate
+    contradictions, certificates, cert_days, answers = [], {}, {}, {}
     served, seen = [], []                           # per route: certificate fingerprints; the route and its answer
     clients, allow = [recorded.load(root / c) for c in estate.get("clients", [])], estate.get("lab", {}).get("allow", [])
     now = datetime.now(timezone.utc)
@@ -145,6 +163,7 @@ def run_scan(path):
                 gaps.append(f"{route.server.where}: certificate {shown} could not be read")
                 continue
             certificates[cert.fingerprint] = cert
+            places.setdefault(cert.fingerprint, []).append(shown)
             served[-1].append(cert.fingerprint)
             if cert.holds_private_key:
                 note = f"{shown}: a private key is stored in the same file (not read)"
@@ -155,6 +174,12 @@ def run_scan(path):
         for c in on_route(route, code.get(route.service, []), result):
             if c.key not in {x.key for x in contradictions}:
                 contradictions.append(c)
+    for name, e in ((n, e) for n, s in stores for e in s.entries if e.certificate and e.kind == "private key"):
+        live = any(r.service == name and e.certificate.fingerprint in c for (r, _), c in zip(seen, served))     # then its use is known: TLS
+        evidence[name].append(Finding("certificate" if live else "keystore", "present", e.certificate.key_identity, e.certificate.file))
+    for cert in (e.certificate for _, s in stores for e in s.entries if e.certificate):
+        certificates.setdefault(cert.fingerprint, cert)
+        places.setdefault(cert.fingerprint, []).append(cert.file)
     for name, found in code.items():
         contradictions += dormant(name, found)
 
@@ -164,7 +189,8 @@ def run_scan(path):
              for n, s in info.items()}
     items = [i for name, found in evidence.items()
              for i in rank(name, facts[name], found, weights, cert_days.get(name), plans.get(name, plan))]
-    steps = migration_steps([(r, x, [certificates[f] for f in c]) for (r, x), c in zip(seen, served)], items, contradictions)
+    steps = migration_steps([(r, x, [certificates[f] for f in c]) for (r, x), c in zip(seen, served)], items, contradictions,
+                            {s.file for _, s in stores}, places)
     order = {"fix-now": 0, "key-exchange": 1, "signature": 2}
     items.sort(key=lambda i: (order[i.queue], i.tier, -i.score, i.key))
     return {
@@ -194,10 +220,15 @@ def run_scan(path):
                            for c in contradictions],
         "steps": [vars(s) for s in steps],
         "assets": _assets(evidence),
-        "certificates": [{"file": c.file, "subject": c.subject, "issuer": c.issuer, "serial": c.serial,
+        "certificates": [{"file": c.file, "files": list(dict.fromkeys(places[c.fingerprint])), "subject": c.subject, "issuer": c.issuer, "serial": c.serial,
                           "not_before": c.not_before.isoformat(), "not_after": c.not_after.isoformat(),
                           "key": c.key_identity.name, "signature": c.signature_identity.name,
                           "signature_hash": c.signature_hash, "fingerprint": c.fingerprint} for c in certificates.values()],
+        "keystores": [{"file": s.file, "format": s.format, "service": name, "protection": [i.name for i in s.protection],
+                       "entries": [{"alias": e.alias, "kind": e.kind, "key": e.certificate.key_identity.name if e.certificate else None,
+                                    "fingerprint": e.certificate.fingerprint if e.certificate else None,
+                                    "not_after": e.certificate.not_after.isoformat() if e.certificate else None} for e in s.entries]}
+                      for name, s in stores],
         "gaps": list(dict.fromkeys(gaps)),
     }
 

@@ -10,7 +10,7 @@ Last updated: 1 January 2027
 
 | Deliverable | Status | What exists, and what is missing |
 |---|---|---|
-| Source code in three languages | Partly | Python and Java work. A third language is missing |
+| Source code in three languages | Working | Python, Java and Go. Go has only been tried on our own small files, not on a real project |
 | Compiled binaries | Not started | |
 | Container images | Not started | |
 | Configuration files | Partly | nginx and OpenSSH |
@@ -18,7 +18,7 @@ Last updated: 1 January 2027
 | Live TLS endpoints | Working | Tested on local OpenSSL servers, not on real nginx |
 | Live SSH endpoints | Working | Tested on real OpenSSH 10.2 servers. Real clients confirmed every prediction. Source code that uses SSH is not read |
 | Certificates | Partly | PEM files only |
-| Keystores | Not started | |
+| Keystores | Working | JKS and PKCS#12, checked on files made by Java's `keytool`. Private keys are never unlocked. Files locked with old methods (RC2, 3DES) are named but not opened |
 | Normalisation | Working | Keeps file, line and a confidence score. In Python, algorithms passed between functions stay unresolved |
 | Relationship graph | Partly | Links service, data class, configuration, endpoint, certificate and algorithm. Links from library to application are missing, and there is no graph view |
 | Risk ranking | Working | Six factors, editable weights, FIPS 203, 204 and 205 replacements, and a reason code for every rank |
@@ -26,9 +26,9 @@ Last updated: 1 January 2027
 | CycloneDX 1.7 CBOM | Working | Passes schema validation |
 | CLI and dashboard | Working | |
 | Precision and recall per source type | Not started | Needs a test set that the rule writer did not make |
-| Gain over the PQCA baseline | Not started | Needs CBOMkit to be downloaded and run |
+| Gain over the PQCA baseline | Working | Measured in [comparison.md](comparison.md). A teammate should repeat the judging |
 
-**Working: 6. Partly: 5. Not started: 6.**
+**Working: 9. Partly: 4. Not started: 4.**
 
 ## Extra features, beyond the problem statement
 
@@ -41,17 +41,18 @@ Last updated: 1 January 2027
 
 | Measured | Result |
 |---|---|
-| Automated tests | 522 passed |
+| Automated tests | 573 passed |
 | Planted findings detected | 14 of 14, no false alarms |
 | Post-quantum connections, before and after the plan's first steps | 14, then 43, of 86 |
 | SSH predictions confirmed by real clients | 8 of 8, before and after the changes |
 | Clients cut off by those first steps | 0 |
+| Calls found in 9 real Python packages, compared with CBOMkit | 42 of 56, CBOMkit 27 of 56, neither with a wrong report |
 
 One author made the lab, the answers and the rules. This shows that the idea works. It is not an accuracy result.
 
 ## Next steps
 
-The order, the downloads and what counts as finished are in [todo.md](todo.md). Next is the comparison with CBOMkit.
+The order, the downloads and what counts as finished are in [todo.md](todo.md). Next are Terraform and Kubernetes files.
 
 ## For the team
 
@@ -75,3 +76,5 @@ The order, the downloads and what counts as finished are in [todo.md](todo.md). 
 | 30 December 2026 | Started this file |
 | 1 January 2027 | Added SSH. It also exposed a flaw in the plan: restarting into a stricter file would cut old clients off. Fixed for TLS too |
 | 1 January 2027 | Wrote the [to-do list](todo.md) |
+| 1 January 2027 | Compared with CBOMkit on the lab and on 23 real packages. It showed gaps in our Python scanner, now fixed |
+| 1 January 2027 | Added Go and keystores |

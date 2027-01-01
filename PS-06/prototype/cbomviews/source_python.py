@@ -27,6 +27,25 @@ for _n in ("768", "1024"):
 for _n in ("44", "65", "87"):
     FIXED[f"{ASYM}mldsa.MLDSA{_n}PrivateKey.generate"] = Identity("ML-DSA", _n, None, "signature")
 
+FIXED |= {f"cryptography.hazmat.primitives.keywrap.aes_key_{n}": Identity("AES", None, "key-wrap", "cipher")
+          for n in ("wrap", "unwrap", "wrap_with_padding", "unwrap_with_padding")}
+KEY = ASYM + "rsa."
+FIXED |= {KEY + "RSAPublicNumbers": Identity("RSA", None, None, "key"), KEY + "RSAPrivateNumbers": Identity("RSA", None, None, "key")}
+for _module, _class in (("x25519", "X25519"), ("x448", "X448"), ("ed25519", "Ed25519"), ("ed448", "Ed448")):     # keys that are loaded
+    _made = FIXED[f"{ASYM}{_module}.{_class}PrivateKey.generate"]
+    FIXED[f"{ASYM}{_module}.{_class}PrivateKey.from_private_bytes"] = FIXED[f"{ASYM}{_module}.{_class}PublicKey.from_public_bytes"] = _made
+
+# Key derivation: name -> (family, which argument holds the hash, its name)
+_KDF = "cryptography.hazmat.primitives.kdf."
+DERIVE = {
+    "hashlib.pbkdf2_hmac": ("PBKDF2", 0, "hash_name"), "hashlib.scrypt": ("scrypt", None, None),
+    _KDF + "pbkdf2.PBKDF2HMAC": ("PBKDF2", 0, "algorithm"), _KDF + "scrypt.Scrypt": ("scrypt", None, None),
+    _KDF + "hkdf.HKDF": ("HKDF", 0, "algorithm"), _KDF + "hkdf.HKDFExpand": ("HKDF", 0, "algorithm"),
+    _KDF + "argon2.Argon2id": ("Argon2id", None, None),
+    "Crypto.Protocol.KDF.PBKDF2": ("PBKDF2", 5, "hmac_hash_module"), "Crypto.Protocol.KDF.scrypt": ("scrypt", None, None),
+    "Crypto.Protocol.KDF.HKDF": ("HKDF", 3, "hashmod"),
+}
+
 # PyCryptodome wraps a key object: which use of RSA is it?
 RSA_WRAPPERS = {
     "Crypto.Signature.pkcs1_15.new": ("PKCS1v15", "signature"),
@@ -80,6 +99,8 @@ class _Scanner(ast.NodeVisitor):
     # --- names and values ---
     def dotted(self, node):
         if isinstance(node, ast.Name):
+            if any(node.id in s for s in self.scopes[1:]):
+                return f"<local>.{node.id}"                 # a parameter or variable that hides an import
             return self.imports.get(node.id, node.id)
         if isinstance(node, ast.Attribute):
             base = self.dotted(node.value)
@@ -171,6 +192,7 @@ class _Scanner(ast.NodeVisitor):
         kw = {k.arg: k.value for k in node.keywords if k.arg}
         arg = lambda i, key=None: node.args[i] if len(node.args) > i else kw.get(key)
         self.called.add(name)
+        self.done.add(id(node.func))
         made = None if id(node) in self.done else self.crypto(node, name, arg, kw)
         self.ports(node, name, arg, kw)
         self.generic_visit(node)
@@ -194,20 +216,36 @@ class _Scanner(ast.NodeVisitor):
             self.use_key(node, arg(0, "rsa_key") or arg(0, "key"), "RSA", *RSA_WRAPPERS[name])
         elif method in ("sign", "verify", "encrypt", "decrypt", "exchange"):
             self.key_method(node, owner)
+        elif name in DERIVE:
+            family, place, key = DERIVE[name]
+            self.add(node, Identity(family, self.inner_hash(arg(place, key)) if key else None, None, "key-derivation"))
+        elif name in ("hmac.new", "hmac.digest", "hmac.HMAC"):
+            self.add(node, Identity("HMAC", self.inner_hash(arg(2, "digest" if name == "hmac.digest" else "digestmod")), None, "mac"))
+        elif name == "cryptography.hazmat.primitives.hmac.HMAC":
+            self.add(node, Identity("HMAC", self.inner_hash(arg(1, "algorithm")), None, "mac"))
         elif name.startswith("hashlib."):
             self.hashlib_call(node, name, arg, kw)
         elif name.startswith(HASHES) and hash_identity(name.rsplit(".", 1)[-1]).resolved:
             self.add(node, hash_identity(name.rsplit(".", 1)[-1]))
         elif name.startswith("Crypto.Hash.") and method == "new":
             self.add(node, hash_identity(name.split(".")[2]))
+        elif name == "Crypto.Cipher.ARC4.ARC4Cipher":
+            self.add(node, Identity("RC4", None, None, "cipher"))
         elif name.startswith("Crypto.Cipher.") and method == "new":
             mode = (self.dotted(arg(1, "mode")) or "").rpartition("MODE_")[2] or None
             family = CIPHER_NAMES.get(name.split(".")[2])
             self.add(node, Identity(family, None, mode, "cipher") if family else unresolved("cipher", name))
-        elif name.endswith("ciphers.Cipher") or name.startswith(CIPHERS + "algorithms."):
+        elif name.endswith(("ciphers.Cipher", "ciphers.base.Cipher")) or ".ciphers.algorithms." in name:
             self.cipher_call(node, name, arg)
-        elif name in ("jwt.encode", "jwt.decode"):
-            self.jwt_call(node, arg, kw, name)
+        elif name in ("jwt.encode", "jwt.decode", "jose.jwt.encode", "jose.jwt.decode"):
+            self.jwt_call(node, arg, kw, name.removeprefix("jose."))
+        elif name in ("authlib.jose.jwt.encode", "joserfc.jwt.encode"):         # these name the algorithm in the token's header
+            header = arg(0, "header")
+            chosen = [self.value(v) for k, v in zip(header.keys, header.values) if self.value(k) == "alg"] if isinstance(header, ast.Dict) else []
+            self.add(node, jwt_identity(chosen[0]) if chosen and isinstance(chosen[0], str) else unresolved("signature"))
+        elif name == "getattr" and len(node.args) > 1 and self.dotted(node.args[0]) == "hashlib" and isinstance(self.value(node.args[1]), str):
+            if (identity := hash_identity(self.value(node.args[1]))).resolved:
+                self.add(node, identity, "linked")
         elif name == "ssl.SSLContext":
             protocol = (self.dotted(arg(0, "protocol")) or "").rsplit(".", 1)[-1]
             return _Context({"PROTOCOL_TLS_SERVER": "server", "PROTOCOL_TLS_CLIENT": "client"}.get(protocol))
@@ -230,6 +268,29 @@ class _Scanner(ast.NodeVisitor):
             if full == ASYM + "ec.ECDH":
                 return self.use_key(node, owner, "ECDH", None, "key-exchange")
 
+    def inner_hash(self, node):
+        """The hash inside an HMAC or a key derivation, written the way the other modules write it, or None."""
+        text = self.value(node)
+        inner = node.func if isinstance(node, ast.Call) else node
+        full = self.dotted(inner) or ""
+        if not isinstance(text, str) and full.startswith(("hashlib.", HASHES, "Crypto.Hash.")):
+            text = full.rsplit(".", 1)[-1]
+        identity = hash_identity(text) if isinstance(text, str) else None
+        if not identity or not identity.resolved:
+            return None
+        self.done |= {id(node), id(inner)}
+        self.called.add(full)               # counted here, so its import is not listed as well
+        return identity.family.replace("SHA-", "SHA")
+
+    def visit_Attribute(self, node):
+        """hashlib.md5 without a call: handed to something else, so present but not seen in use."""
+        full = self.dotted(node) or ""
+        if id(node) not in self.done and full.startswith(("hashlib.", HASHES)):
+            identity = hash_identity(full.rsplit(".", 1)[-1])
+            if identity.resolved:
+                self.add(node, identity, "linked")
+        self.generic_visit(node)
+
     def hashlib_call(self, node, name, arg, kw):
         leaf = name.split(".", 1)[1]
         if leaf == "new":
@@ -244,7 +305,7 @@ class _Scanner(ast.NodeVisitor):
 
     def cipher_call(self, node, name, arg):
         algorithm, mode = node, None
-        if name.endswith("ciphers.Cipher"):
+        if name.endswith(".Cipher"):
             algorithm, m = arg(0, "algorithm"), arg(1, "mode")
             mode = (self.dotted(m.func if isinstance(m, ast.Call) else m) or "").rsplit(".", 1)[-1] or None
         if isinstance(algorithm, ast.Call):

@@ -79,7 +79,7 @@ def _allow(address, deciding, result, outcomes, standard, contradictions):
     return Step(f"allow|{address}", "allow", action, [where], note=f"Needs {words.needs} on that server", setting=setting)
 
 
-def _at_endpoint(address, rows, items, contradictions):
+def _at_endpoint(address, rows, items, contradictions, copies):
     """All steps for one live address. Several sites can share it."""
     steps, routes, results = [], [r for r, _, _ in rows], [x for _, x, _ in rows]
     deciding = next((r.governor or r.server for r in routes if r.server), None)
@@ -142,7 +142,7 @@ def _at_endpoint(address, rows, items, contradictions):
         waits += [step("client", f"{o.client.name}|certificate", f"Update {o.client.name} so that it accepts ML-DSA certificates")
                   for o in connected if not o.client.checks_ml_dsa]
         step("certificate", cert.file, f"Replace the {cert.key_identity.name.removesuffix(' key')} certificate {cert.file} with an ML-DSA one",
-             where=[cert.file], needs=waits, note=f"It expires on {cert.not_after:%d %b %Y}, which is a natural moment for the change",
+             where=list(dict.fromkeys([cert.file] + copies.get(cert.fingerprint, []))), needs=waits, note=f"It expires on {cert.not_after:%d %b %Y}, which is a natural moment for the change",
              closes=[i.key for i in items if i.service in services and cert.file in i.where])
     keys = {f.identity for x in results for f in x.also if f.identity.function == "signature"}
     weak = {i for i in keys if i.quantum_vulnerable}
@@ -160,10 +160,22 @@ def _at_endpoint(address, rows, items, contradictions):
     return steps, places
 
 
-def _in_code(items, contradictions, elsewhere):
+def _in_code(items, contradictions, elsewhere, keystores):
     for i in items:
         places = [w for w in i.where if w not in elsewhere]
-        if "code" in i.views and places:
+        stores = [w for w in places if w.partition("#")[0] in keystores]
+        code = [w for w in places if w not in stores]
+        if stores and not ("code" in i.views and code):
+            files = list(dict.fromkeys(w.partition("#")[0] for w in stores))
+            one = f"the keystore {files[0]}" if len(files) == 1 else f"{len(files)} keystores"
+            if "#" in stores[0]:
+                action = f"Replace the {_short(i.identity).removesuffix(' key')} key in {one} of {i.service}. Use {i.replacement}"
+                note = "First find out who checks or uses this key, because a keystore does not say"
+            else:
+                action = f"Convert {one} of {i.service} to PKCS#12 locked with AES-256: keytool -importkeystore"
+                note = "Keep the old file until every program reads the new one"
+            yield Step(f"code|{i.key}", "code", action, stores, [i.service], closes=[i.key], note=note)
+        elif "code" in i.views and places:
             yield Step(f"code|{i.key}", "code", f"Replace {_short(i.identity)} in the code of {i.service}. Use {i.replacement}", places,
                        [i.service], closes=[i.key], note=CODE_NOTES.get(i.queue, "Check whether stored data still needs the old one"))
     for c in contradictions:
@@ -172,18 +184,19 @@ def _in_code(items, contradictions, elsewhere):
                        [c.service], closes=[c.key])
 
 
-def migration_steps(seen, items, contradictions):
-    """`seen` holds (route, probe result, certificates) for every route of one scan."""
-    by_address, steps, elsewhere = {}, {}, set()
+def migration_steps(seen, items, contradictions, keystores=frozenset(), copies=None):
+    """`seen` holds (route, probe result, certificates) for every route of one scan. `copies` says in which
+    files each certificate was found, by fingerprint."""
+    by_address, steps, elsewhere, copies = {}, {}, set(), copies or {}
     for route, result, certificates in seen:
         by_address.setdefault(route.endpoint, []).append((route, result, certificates))
-        elsewhere |= {c.file for c in certificates}
+        elsewhere |= {f for c in certificates for f in copies.get(c.fingerprint, [c.file])}
     found = []
     for address, rows in by_address.items():
-        new, places = _at_endpoint(address, rows, items, contradictions)
+        new, places = _at_endpoint(address, rows, items, contradictions, copies)
         found += new
         elsewhere |= places
-    for s in found + list(_in_code(items, contradictions, elsewhere)):
+    for s in found + list(_in_code(items, contradictions, elsewhere, keystores)):
         if s.key in steps:                                      # one client or issuer can matter to many endpoints
             known = steps[s.key]
             known.services = sorted(set(known.services) | set(s.services))

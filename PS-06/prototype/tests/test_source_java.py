@@ -340,3 +340,8 @@ def test_tls_direction_is_taken_from_the_same_method_only():
 def test_create_on_some_other_class_does_not_listen():
     r = scan(in_method('Client.create(new java.net.InetSocketAddress("api", 443));'))
     assert r.listens == []
+
+
+def test_password_based_key_derivation():
+    r = scan(in_method('SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256"); SecretKeyFactory.getInstance("PBEWithMD5AndDES"); SecretKeyFactory.getInstance("DESede"); SecretKeyFactory.getInstance("Vendor");'))
+    assert called(r) == ["PBKDF2-SHA256 key-derivation", "DES key", "3DES key", "unresolved(Vendor) key"]

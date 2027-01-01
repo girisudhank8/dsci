@@ -162,6 +162,7 @@
     "notifier": "the post-quantum setting is for outgoing calls",
     "backup": "the endpoint is down, so nothing may be claimed about it",
     "claims": "DES only in a comment and a string; the Java post-quantum setting is for outgoing calls",
+    "grievance": "DES and SHA-1 only in a comment and a string; the Go post-quantum setting is for outgoing calls",
     "notices": "classical everywhere, so it needs migration but nothing disagrees",
     "pension": "its own group list is correct but another site on the same port decides"
   },
@@ -180,7 +181,8 @@
     "name": "RSA-2048 PKCS1v15 signature",
     "files": [
       "apps/payments/main.py",
-      "apps/claims/src/Claims.java"
+      "apps/claims/src/Claims.java",
+      "apps/grievance/main.go"
     ]
   },
   "code_assets": {
@@ -190,7 +192,17 @@
       "RSA-2048 PKCS1v15 signature",
       "SHA-256 hash",
       "X25519MLKEM768 key-exchange"
+    ],
+    "grievance": [
+      "MD5 hash",
+      "RSA-2048 PKCS1v15 signature",
+      "SHA-256 hash",
+      "X25519MLKEM768 key-exchange"
     ]
+  },
+  "keystores": {
+    "apps/claims/store/partners.jks": ["JKS", ["signer", "private key", "RSA-3072 key"], ["partner", "trusted certificate", "RSA-2048 key"]],
+    "stores/ledger.p12": ["PKCS#12", ["ledger", "private key", "RSA-2048 key"]]
   },
   "fix_must_name": {
     "pension": "Change the default server",

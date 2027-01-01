@@ -117,6 +117,8 @@ exposure = "internal"
 [[services]]
 name = "ledger"
 source = "apps/ledger"
+keystores = ["stores/ledger.p12"]
+keystore_password_env = "LAB_STORE_PASSWORD"     # the password itself never goes into a file
 data_class = "account ledger"
 shelf_life_years = 10
 trust_years = 15

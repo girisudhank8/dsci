@@ -204,3 +204,119 @@ def test_tls_setting_with_unknown_role_is_a_gap():
     """)
     assert [f.role for f in r.findings] == [None]
     assert any("server or a client" in g for g in r.gaps)
+
+
+# --- added after the comparison with CBOMkit, where both tools missed these ---
+
+def test_keyed_hashes_name_the_hash_inside():
+    r = scan("""
+        import hashlib, hmac
+        from hashlib import sha1
+        hmac.new(b"k", b"m", hashlib.sha256)
+        hmac.new(b"k", msg=b"m", digestmod="sha512")
+        hmac.digest(b"k", b"m", sha1)
+        def sign(key, method):
+            return hmac.new(key, b"m", digestmod=method)
+    """)
+    assert [f.identity.name for f in r.findings] == ["HMAC-SHA256 mac", "HMAC-SHA512 mac", "HMAC-SHA1 mac", "HMAC mac"]
+
+
+def test_password_hashes_and_key_derivation():
+    r = scan("""
+        import hashlib
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+        from Crypto.Protocol.KDF import PBKDF2, scrypt
+        hashlib.pbkdf2_hmac("sha1", b"p", b"s", 1000)
+        hashlib.scrypt(b"p", salt=b"s", n=2, r=8, p=1)
+        PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=b"s", iterations=9)
+        HKDF(hashes.SHA512(), 32, None, None)
+        Scrypt(salt=b"s", length=32, n=2, r=8, p=1)
+        PBKDF2("p", b"s")
+        scrypt("p", "s", 32, 2, 8, 1)
+    """)
+    assert [n for n in names(r) if n.endswith("derivation")] == [
+        "PBKDF2-SHA1 key-derivation", "scrypt key-derivation", "PBKDF2-SHA256 key-derivation", "HKDF-SHA512 key-derivation",
+        "scrypt key-derivation", "PBKDF2 key-derivation", "scrypt key-derivation"]
+
+
+def test_a_hash_that_is_handed_on_without_a_call_is_linked_not_called():
+    r = scan("""
+        import hashlib
+        from cryptography.hazmat.primitives import hashes
+        CHOICES = {"MD5": hashlib.md5, "SHA-256": hashlib.sha256}
+        class Algorithm:
+            SHA384 = hashes.SHA384
+    """)
+    assert [(f.identity.name, f.evidence, f.unused, f.line) for f in r.findings] == [
+        ("MD5 hash", "linked", False, 4), ("SHA-256 hash", "linked", False, 4), ("SHA-384 hash", "linked", False, 6)]
+
+
+def test_a_hash_that_is_called_is_not_listed_twice():
+    assert names(scan("import hashlib\nhashlib.md5(b'x').hexdigest()\n")) == ["MD5 hash"]
+    assert len(scan("import hashlib\nhashlib.md5(b'x').hexdigest()\n").findings) == 1
+
+
+def test_a_parameter_that_hides_an_import_is_not_the_library():
+    r = scan("""
+        import jwt
+        def decode(jwt):
+            return jwt.encode("utf-8")
+        def issue(key):
+            return jwt.encode({}, key, algorithm="HS256")
+    """)
+    assert names(r) == ["HMAC-SHA256 mac"]
+
+
+def test_ciphers_imported_from_their_inner_modules():
+    r = scan("""
+        from cryptography.hazmat.primitives.ciphers.algorithms import AES
+        from cryptography.hazmat.primitives.ciphers.base import Cipher
+        from cryptography.hazmat.primitives.ciphers.modes import ECB
+        from cryptography.hazmat.decrepit.ciphers.algorithms import ARC4
+        from Crypto.Cipher import ARC4 as Old
+        Cipher(AES(b"k"), mode=ECB())
+        Cipher(ARC4(b"k"), mode=None)
+        Old.ARC4Cipher(b"k")
+    """)
+    assert names(r) == ["AES ECB cipher", "RC4 cipher", "RC4 cipher"]
+
+
+def test_keys_that_are_loaded_instead_of_made():
+    r = scan("""
+        from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers, RSAPrivateNumbers
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey, Ed25519PrivateKey
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+        RSAPublicNumbers(3, 5)
+        RSAPrivateNumbers(1, 2, 3, 4, 5, 6, None)
+        Ed25519PublicKey.from_public_bytes(b"x")
+        Ed25519PrivateKey.from_private_bytes(b"x")
+        X25519PublicKey.from_public_bytes(b"x")
+    """)
+    assert names(r) == ["RSA key", "RSA key", "EdDSA-Ed25519 signature", "EdDSA-Ed25519 signature", "ECDH-X25519 key-exchange"]
+
+
+# --- added after the second package set; its score was taken before these ---
+
+def test_token_libraries_with_the_same_shape_as_pyjwt():
+    r = scan("""
+        from jose import jwt
+        from authlib.jose import jwt as third
+        jwt.encode({}, key, algorithm="RS256")
+        jwt.decode(t, key, algorithms=["ES256"])
+        third.encode({"alg": "HS256"}, {}, key)
+        third.encode(header, {}, key)
+    """)
+    assert names(r) == ["RSA PKCS1v15 signature", "ECDSA-P-256 signature", "HMAC-SHA256 mac", "unresolved(chosen at run time) signature"]
+
+
+def test_key_wrapping_and_hashes_fetched_by_name():
+    r = scan("""
+        import hashlib
+        from cryptography.hazmat.primitives.keywrap import aes_key_wrap
+        aes_key_wrap(k, b"x")
+        {"md5": getattr(hashlib, "md5", None)}
+    """)
+    assert [(f.identity.name, f.evidence) for f in r.findings] == [("AES key-wrap cipher", "called"), ("MD5 hash", "linked")]

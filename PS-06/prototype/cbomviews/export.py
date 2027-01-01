@@ -4,9 +4,10 @@ import uuid
 
 from .identity import protects
 
-PRIMITIVE = {"signature": "signature", "encryption": "pke", "hash": "hash", "mac": "mac", "key": "unknown"}
+PRIMITIVE = {"signature": "signature", "encryption": "pke", "hash": "hash", "mac": "mac", "key": "unknown",
+             "key-derivation": "kdf"}
 FUNCTIONS = {"signature": ["sign", "verify"], "encryption": ["encrypt", "decrypt"], "hash": ["digest"], "mac": ["tag"],
-             "cipher": ["encrypt", "decrypt"], "key-exchange": ["keyderive"], "key": ["unknown"]}
+             "cipher": ["encrypt", "decrypt"], "key-exchange": ["keyderive"], "key": ["unknown"], "key-derivation": ["keyderive"]}
 TECHNIQUE = {"code": "source-code-analysis", "endpoint": "dynamic-analysis"}
 MODES = {"cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr"}
 PADDING = {"PKCS1v15": "pkcs1v15", "OAEP": "oaep"}
@@ -65,10 +66,17 @@ def to_cyclonedx(scan):
             "cryptoProperties": {"assetType": "certificate", "certificateProperties": {
                 "subjectName": c["subject"], "issuerName": c["issuer"], "notValidBefore": c["not_before"],
                 "notValidAfter": c["not_after"], "certificateFormat": "X.509"}},
-            "evidence": _evidence(c["subject"], .5, [{"view": "certificate", "evidence": "present", "file": c["file"],
-                                                      "line": None, "symbol": "", "service": "see dependencies"}]),
+            "evidence": _evidence(c["subject"], .5, [{"view": "certificate", "evidence": "present", "file": f, "line": None,
+                                                      "symbol": "", "service": "see dependencies"} for f in c.get("files", [c["file"]])]),
             "properties": [{"name": "cbomviews:signature", "value": c["signature"]}]})
         dependencies.append({"ref": ref, "dependsOn": [key] if key in known else []})
+    for k in scan.get("keystores", []):
+        ref = _ref("keystore", k["file"])
+        components.append({"type": "file", "bom-ref": ref, "name": k["file"], "properties": [
+            {"name": "cbomviews:keystore-format", "value": k["format"]},
+            *({"name": "cbomviews:keystore-entry", "value": f"{e['alias']}: {e['kind']}, {e['key'] or 'type not known'}"} for e in k["entries"])]})
+        uses = {_ref("crypto", n) for n in k["protection"]} & known | {f"cert:{e['fingerprint'][:16]}" for e in k["entries"] if e["fingerprint"]}
+        dependencies.append({"ref": ref, "dependsOn": sorted(uses)})
     services = []
     for s in scan["services"]:
         ref = _ref("service", s["name"])
@@ -82,7 +90,8 @@ def to_cyclonedx(scan):
                          **({"properties": notes} if notes else {})})
         certs = {f"cert:{f[:16]}" for r in scan["routes"] if (r["service"] or f"(unmatched) {r['endpoint']}") == s["name"]
                  for f in r["certificates"]}
-        dependencies.append({"ref": ref, "dependsOn": sorted({_ref("crypto", n) for n in s["assets"]} & known | certs)})
+        dependencies.append({"ref": ref, "dependsOn": sorted(
+            {_ref("crypto", n) for n in s["assets"]} & known | certs | {_ref("keystore", k["file"]) for k in scan.get("keystores", []) if k["service"] == s["name"]})})
     return {"$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json", "bomFormat": "CycloneDX", "specVersion": "1.7",
             "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
             "metadata": {"timestamp": scan["scanned_at"],

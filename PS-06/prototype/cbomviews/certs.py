@@ -64,9 +64,13 @@ def read_certificate(path, shown):
         cert = x509.load_pem_x509_certificate(block.group().encode())
     except (OSError, ValueError, AttributeError):
         return None
+    return public_facts(cert, shown, "PRIVATE KEY-----" in text)
+
+
+def public_facts(cert, shown, holds_private_key=False):
     key, self_signed = _key(cert), cert.subject == cert.issuer
     used = cert.signature_hash_algorithm
     return Certificate(shown, cert.subject.rfc4514_string(), cert.issuer.rfc4514_string(), format(cert.serial_number, "x"),
                        cert.not_valid_before_utc, cert.not_valid_after_utc, key, _signature(cert, key, self_signed),
                        used.name if used else None, cert.fingerprint(hashes.SHA256()).hex(), self_signed,
-                       "PRIVATE KEY-----" in text)
+                       holds_private_key)

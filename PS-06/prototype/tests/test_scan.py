@@ -6,8 +6,10 @@ import pytest
 from cyclonedx.schema import SchemaVersion
 from cyclonedx.validation.json import JsonStrictValidator
 
+import test_keystore as made
 from cbomviews.__main__ import main
 from cbomviews.clients import Outcome, load
+from cbomviews.export import to_cyclonedx
 from cbomviews.scan import EstateError, run_scan
 from lab.tls_server import find_openssl, free_port, make_certificate
 
@@ -263,3 +265,78 @@ def test_an_unclear_client_means_the_endpoint_is_only_partly_answered(estate, cl
 def test_a_recording_does_not_keep_the_site_name(client, tmp_path):
     file = tmp_path / client("someone", "-servername", "private.example")
     assert b"private.example" not in load(file).hello and load(file).offers
+
+
+# --- keystores ---
+
+@pytest.fixture
+def with_store(tmp_path, monkeypatch):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "main.py").write_text("x = 1\n")
+    key = made.rsa.generate_private_key(65537, 2048)
+    pair = made.make("signer", key)
+    made.jks(tmp_path / "app" / "old.jks", [(1, "signer", pair[1]), (2, "ca", pair[1])])
+    made.p12(tmp_path / "new.p12", pair)
+    monkeypatch.setenv("LAB_STORE", made.PASSWORD.decode())
+
+    def build(extra='keystores = ["new.p12"]\nkeystore_password_env = "LAB_STORE"'):
+        (tmp_path / "estate.toml").write_text(f'[[services]]\nname = "pay"\nsource = "app"\nshelf_life_years = 5\ntrust_years = 9\n{extra}\n')
+        return tmp_path / "estate.toml"
+    return build
+
+
+def test_keystores_are_found_in_the_source_and_named_by_the_owner(with_store):
+    s = run_scan(with_store())
+    assert [(k["file"], k["format"], k["service"], len(k["entries"])) for k in s["keystores"]] == [
+        ("new.p12", "PKCS#12", "pay", 1), ("app/old.jks", "JKS", "pay", 2)]
+    assert s["keystores"][0]["entries"][0] | {"fingerprint": 0, "not_after": 0} == {
+        "alias": "ledger key", "kind": "private key", "key": "RSA-2048 key", "fingerprint": 0, "not_after": 0}
+    key = next(a for a in s["assets"] if a["name"] == "RSA-2048 key")
+    assert sorted(o["file"] for o in key["occurrences"] if o["view"] == "keystore") == ["app/old.jks#signer", "new.p12#ledger key"]
+
+
+def test_keystore_keys_and_old_locks_reach_the_backlog_and_the_plan(with_store):
+    s = run_scan(with_store())
+    queues = {i["name"]: (i["queue"], i["replacement"]) for i in s["items"]}
+    assert queues["RSA-2048 key"][0] == "signature"
+    assert queues["SHA-1 password protection key-derivation"] == ("fix-now", "A PKCS#12 keystore locked with AES-256")
+    steps = {x["key"]: x for x in s["steps"]}
+    lock, key = steps["code|pay|SHA-1 password protection key-derivation"], steps["code|pay|RSA-2048 key"]
+    assert "Convert the keystore" in lock["action"] and lock["where"] == ["app/old.jks"]
+    assert "in 2 keystores" in key["action"] and set(key["where"]) == {"new.p12#ledger key", "app/old.jks#signer"}
+
+
+def test_one_certificate_in_a_keystore_and_on_a_server_is_one_certificate(with_store, tmp_path):
+    s = run_scan(with_store())
+    assert [c["files"] for c in s["certificates"]] == [["new.p12#ledger key", "app/old.jks#signer", "app/old.jks#ca"]]
+    bom = to_cyclonedx(s)
+    store = next(c for c in bom["components"] if c["name"] == "app/old.jks")
+    linked = {d["ref"]: d["dependsOn"] for d in bom["dependencies"]}
+    assert store["type"] == "file" and {"name": "cbomviews:keystore-format", "value": "JKS"} in store["properties"]
+    assert set(linked[store["bom-ref"]]) == {"cert:" + s["certificates"][0]["fingerprint"][:16], "crypto:sha-1-password-protection-key-derivation"}
+    assert store["bom-ref"] in linked["service:pay"]
+
+
+def test_a_keystore_copy_of_a_live_certificate_does_not_make_it_more_urgent(estate, certificate, tmp_path):
+    path, _ = estate("X25519", "X25519")
+    plain = run_scan(path)
+    made.write_jks(tmp_path / "app" / "copy.jks", [(1, "tls", made.x509.load_pem_x509_certificate(certificate[0].read_bytes()).public_bytes(made.serialization.Encoding.DER))])
+    s = run_scan(path)
+    item = lambda scan: next(i for i in scan["items"] if i["name"] == "RSA-2048 key")
+    assert item(s)["tier"] == item(plain)["tier"] and item(s)["timing"] == item(plain)["timing"]
+    step = next(x for x in s["steps"] if x["key"] == "certificate|cert.pem")
+    assert step["where"] == ["cert.pem", "app/copy.jks#tls"] and "code|pay|RSA-2048 key" not in {x["key"] for x in s["steps"]}
+
+
+def test_keystore_password_never_reaches_an_output(with_store, tmp_path):
+    main(["scan", str(with_store()), "--out", str(tmp_path / "out")])
+    assert "lab only" not in "".join(p.read_text(encoding="utf-8") for p in (tmp_path / "out").iterdir())
+    text = (tmp_path / "out" / "cbom.json").read_text(encoding="utf-8")
+    assert JsonStrictValidator(SchemaVersion.V1_7).validate_str(text) is None
+
+
+def test_keystore_mistakes_are_explained(with_store):
+    with pytest.raises(EstateError, match="no.p12"):
+        run_scan(with_store('keystores = ["no.p12"]'))
+    s = run_scan(with_store('keystores = ["new.p12"]\nkeystore_password_env = "NOT_SET"'))
+    assert any("NOT_SET" in g for g in s["gaps"]) and s["keystores"][0]["entries"][0]["key"] is None

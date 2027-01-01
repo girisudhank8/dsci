@@ -10,15 +10,20 @@ real OpenSSH, and real SSH clients confirm what the tool says they get.
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from cryptography import x509
+from cryptography.hazmat.primitives.serialization import Encoding
+
 from cbomviews.__main__ import main
 from cbomviews.config_nginx import scan_config
 from cbomviews.config_ssh import scan_sshd_config
 from cbomviews.identity import ssh_identities
+from lab.keystores import PASSWORD_ENV, write_jks, write_pkcs12
 from lab.ssh_server import SshServer, find_clients, find_sshd, really_gets
 from lab.tls_server import LabServer, find_openssl, make_certificate
 
@@ -51,6 +56,8 @@ def check(scan, expected):
     for service, names in expected["code_assets"].items():
         seen = {a["name"] for a in scan["assets"] for o in a["occurrences"] if o["service"] == service and o["view"] == "code"}
         problems += [f"{service} code: expected {sorted(names)}, found {sorted(seen)}"] if seen != set(names) else []
+    stores = {k["file"]: [k["format"]] + [[e["alias"], e["kind"], e["key"]] for e in k["entries"]] for k in scan["keystores"]}
+    problems += [] if stores == expected["keystores"] else [f"keystores: expected {expected['keystores']}, found {stores}"]
     print(f"\nPLANTED LAB: {len(planted & found)} of {len(planted)} planted findings found, {len(found - planted)} false alarms")
     return problems
 
@@ -130,6 +137,11 @@ def run():
     with ThreadPoolExecutor(4) as pool:
         days = {"ledger": 45}
         certs = dict(zip(names, pool.map(lambda n: make_certificate(estate / "certs", n, "rsa:2048", days.get(n, 365)), names)))
+    certs["claims-signing"] = make_certificate(estate / "certs", "claims-signing", "rsa:3072")
+    der = lambda name: x509.load_pem_x509_certificate(certs[name][0].read_bytes()).public_bytes(Encoding.DER)
+    os.environ[PASSWORD_ENV] = "for the lab only"
+    write_jks(estate / "apps" / "claims" / "store" / "partners.jks", [(1, "signer", der("claims-signing")), (2, "partner", der("payments"))])
+    write_pkcs12(estate / "stores" / "ledger.p12", certs["ledger"], "ledger")
     servers, conf = {}, estate / "nginx.conf"
 
     def serve(name, groups):
@@ -193,6 +205,7 @@ def run():
             server.stop()
         for key in (estate / "certs").glob("*.key"):        # throwaway keys, but never leave key material behind
             key.unlink()
+        (estate / "stores" / "ledger.p12").unlink(missing_ok=True)
     print("\n" + ("\n".join(problems) if problems else "All planted answers matched, and the plan locked nobody out."))
     return 1 if problems else 0
 

@@ -26,12 +26,14 @@ FACTORIES = {
     "java.security.MessageDigest": "hash", "java.security.Signature": "signature",
     "java.security.KeyPairGenerator": "key", "javax.crypto.Cipher": "cipher", "javax.crypto.Mac": "mac",
     "javax.crypto.KeyAgreement": "key-exchange", "javax.crypto.KEM": "key-exchange", "javax.crypto.KeyGenerator": "key",
+    "javax.crypto.SecretKeyFactory": "key",
 }
 KNOWN = set(FACTORIES) | {
     "java.net.ServerSocket", "java.net.InetSocketAddress", "com.sun.net.httpserver.HttpServer",
     "com.sun.net.httpserver.HttpsServer", "io.jsonwebtoken.SignatureAlgorithm", "com.auth0.jwt.algorithms.Algorithm",
 }
 KEY_EXCHANGE_CURVES = {"X25519", "X448"}
+SYMMETRIC = {"KeyGenerator", "SecretKeyFactory"}         # these make keys for ciphers and MACs
 SAME_KEY = {"generateKeyPair", "genKeyPair", "getPrivate", "getPublic"}
 SERVER_TYPES = {"SSLServerSocket": "server", "HttpsParameters": "server", "SSLSocket": "client"}
 METHODS = ("method_declaration", "constructor_declaration", "compact_constructor_declaration")
@@ -396,7 +398,7 @@ class _Scanner:
             if at.called == "getInstance" and at.child("object"):
                 self.factory(at, FACTORIES.get(self.p.full_name(at.child("object"))), settled)
         for at in self.p.invocations:       # generators last: how the key is used settles what it is
-            if at.called == "getInstance" and self.kind(at) == "key" and _simple(at.child("object")) != "KeyGenerator":
+            if at.called == "getInstance" and self.kind(at) == "key" and _simple(at.child("object")) not in SYMMETRIC:
                 for identity in settled.get(at.id) or self.generator(at):
                     self.add(at, identity)
         for at in self.p.accesses + self.p.invocations:
@@ -472,7 +474,7 @@ class _Scanner:
         if kind is None or not at.args:
             return
         if kind == "key":
-            if _simple(at.child("object")) == "KeyGenerator":
+            if _simple(at.child("object")) in SYMMETRIC:
                 self.symmetric_key(at)
             return
         names, complete = self.names(at)
@@ -514,8 +516,11 @@ class _Scanner:
     def symmetric_key(self, at):
         names, complete = self.names(at)
         for name in names:
-            family, size = java_family(name)
-            if family:
+            based = re.fullmatch(r"PBEWith.+And(\w+)", name, re.I)
+            family, size = java_family(based[1] if based else name)
+            if derived := re.fullmatch(r"PBKDF2WithHmac(.+)", name, re.I):
+                self.add(at, Identity("PBKDF2", derived[1].upper().replace("-", ""), None, "key-derivation"))
+            elif family:
                 self.add(at, Identity(family, size, None, "key"))
             else:
                 self.add(at, self.named("mac", name)[0] if name.lower().startswith("hmac") else unresolved("key", name))

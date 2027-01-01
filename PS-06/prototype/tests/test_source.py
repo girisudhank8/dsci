@@ -28,5 +28,13 @@ def test_spring_port_set_by_the_environment_is_a_gap(tmp_path):
 
 
 def test_other_languages_are_listed_as_gaps(tmp_path):
-    write(tmp_path, main_dot_go="package main")
-    assert "main.go" in scan_tree(tmp_path).gaps[0]
+    write(tmp_path, main_dot_rs="fn main() {}")
+    assert "main.rs" in scan_tree(tmp_path).gaps[0]
+
+
+def test_go_is_read_without_its_tests_and_copied_packages(tmp_path):
+    code = 'package a\nimport "crypto/md5"\nfunc f() { md5.New() }\n'
+    write(tmp_path, cmd__main_dot_go=code, cmd__main_test_dot_go=code, vendor__x__x_dot_go=code)
+    r = scan_tree(tmp_path)
+    assert [(f.identity.name, f.file, f.line) for f in r.findings] == [("MD5 hash", "cmd/main.go", 3)]
+    assert r.gaps == ["vendor/x/x.go: copied packages in vendor/ are not read"]

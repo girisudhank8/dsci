@@ -14,7 +14,7 @@ pip install -r requirements.txt
 python -m lab.run
 ```
 
-This starts small TLS and SSH servers on your own machine, scans 18 planted services (13 in Python, one in Java, four SSH servers) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. Real SSH clients then confirm what the tool says they get. It takes under a minute.
+This starts small TLS and SSH servers on your own machine, scans 18 planted services (12 in Python, one in Java, one in Go, four SSH servers) and checks the result against [lab/expected.json](lab/expected.json). Then it changes the lab twice. A hasty repair locks three clients out, and the CI step fails. Following the tool's own plan locks nobody out, and the CI step passes. Real SSH clients then confirm what the tool says they get. It takes under a minute.
 
 To scan something else, write an `estate.toml` like [lab/estate.toml](lab/estate.toml):
 
@@ -66,7 +66,7 @@ python -m pytest
 | `steps.py` | The change order, and what has to wait for what | **Yes** (part of the main idea) |
 | `rank.py` | Queues, factors, tiers, reasons | **Yes** (risk model) |
 | `changes.py` | Compares two scans | **Yes** (change tracking) |
-| `source_python.py`, `source_java.py`, `source.py`, `config_nginx.py`, `config_ssh.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
+| `source_python.py`, `source_java.py`, `source_go.py`, `source.py`, `keystore.py`, `config_nginx.py`, `config_ssh.py`, `endpoint_tls.py`, `endpoint_ssh.py`, `certs.py` | Collect evidence | Existing tools could replace these |
 | `scan.py`, `export.py`, `dashboard.py`, `__main__.py` | Run it, write the CBOM and the page, command line | No |
 
 **This code was written by Claude.** PS-06 says normalisation, linking, the risk model and change tracking must be your own work, and Rule 17 says you must disclose AI tools and be able to explain every part. Treat this as a reference that shows the idea works. Redesign and write the seven modules marked "Yes" yourselves before you submit.
@@ -75,14 +75,16 @@ It reuses ideas from the team's earlier Qubit-Guard project: the list of post-qu
 
 ## What it does not do yet
 
-- Reads only Python and Java source, nginx and OpenSSH configuration, TLS and SSH endpoints and PEM certificates. The PS also asks for a third language, binaries, containers, infrastructure files and keystores.
+- Reads Python, Java and Go source, nginx and OpenSSH configuration, TLS and SSH endpoints, PEM certificates, and JKS and PKCS#12 keystores. The PS also asks for binaries, containers and infrastructure files.
 - SSH: source code that opens SSH connections is not read, `Match` blocks are skipped, and a list that only changes the default (`+`, `-`, `^`) is reported as a gap.
 - Python: follows a key only inside one function or at file level. Algorithms passed between functions are listed as unresolved. The Java scanner does follow constants, wrapper methods and constructors across files.
+- Go: follows values inside one package only, and has not been tried on a real project.
+- Keystores: types and sizes come from the certificates. Private keys are never unlocked. A PKCS#12 file shows its certificates only with a password, which is read from an environment variable and never stored.
 - Java: does not read BouncyCastle's own classes, SSLContext versions, or ports in Spring YAML files. It ignores the order of statements, so if a variable may hold two algorithms, both are listed.
 - The lab uses OpenSSL test servers in place of real nginx. That nginx takes the group list from the default server comes from a [published measurement](https://arxiv.org/abs/2609.07849), and we have not repeated it.
 - What clients get is known only for the clients that were recorded. The eight in the lab come from one Windows computer.
 - The change order knows endpoints, clients, certificates and issuers. It does not know which application calls which other application.
 - The lab, the expected answers and the rules have the same author, so a perfect score shows consistency, not accuracy.
-- Has not been compared with CBOMkit.
+- Compared with CBOMkit in [comparison.md](../comparison.md), but the author of this tool did the judging.
 - One change can appear as several backlog items, such as X25519 and P-256 on the same nginx line. The change order lists it once.
 - The tier rule agrees with published guidance, but the time a change takes is a guess, and nobody has tried the rule in a real organisation.

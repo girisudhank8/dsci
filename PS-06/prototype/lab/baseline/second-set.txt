@@ -1,0 +1,35 @@
+# Places in the second package set where code really calls or hands on an algorithm of the standard library or of a
+# cryptography library. Judged by hand from a list that did not say which tool found what, before either score was known.
+# jose 3.4.0, streamlit 1.58.0, huggingface_hub 1.28.0, starlette 0.46.2, SQLAlchemy 2.0.40, setuptools 84.0.0,
+# reportlab 4.2.2, httpcore 1.0.9, uvicorn 0.34.2 (the last two have no such place).
+# A line starting with = hands an algorithm on without calling it, as in {"md5": hashlib.md5}.
+# A line starting with ? may be reported or not: a call of the package's own wrapper, or only a constant of an algorithm.
+huggingface_hub/_jobs_api.py 517 536
+huggingface_hub/_local_folder.py 509
+huggingface_hub/_oauth.py 171
+huggingface_hub/_sandbox.py 101
+= huggingface_hub/utils/insecure_hashlib.py 30 31 32
+? huggingface_hub/hf_file_system.py 244
+? huggingface_hub/lfs.py 119
+? huggingface_hub/utils/sha.py 23 59
+= jose/backends/cryptography_backend.py 57 58 59 227 228 229 231
+jose/backends/cryptography_backend.py 162 168 232 233 288 319 329 339 485 490 509 516 530 536 548 594 602
+? jose/backends/cryptography_backend.py 314 315 316 317 450 481 492 520
+= jose/backends/ecdsa_backend.py 21 22 23
+jose/backends/ecdsa_backend.py 65 67 87 96
+? jose/backends/ecdsa_backend.py 26 27 28 31 32 33
+= jose/backends/native.py 21
+jose/backends/native.py 59
+= jose/constants.py 75 76 77 78 79 80 81 82 83
+reportlab/lib/fontfinder.py 219
+reportlab/lib/pdfencrypt.py 157 164 166 178 185 187 215 344 355 373 379 395 432 442
+reportlab/lib/utils.py 58
+reportlab/pdfbase/cidfonts.py 88
+reportlab/pdfbase/pdfdoc.py 137
+reportlab/pdfgen/canvas.py 1131 1133
+= setuptools/_distutils/command/upload.py 23 24 25
+setuptools/package_index.py 256
+sqlalchemy/util/compat.py 108 113
+starlette/responses.py 333
+streamlit/auth_util.py 313 326 364 382
+streamlit/util.py 74
